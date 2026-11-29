@@ -1066,8 +1066,22 @@ std::string HeadlessClientManager::Execute(const std::string &session_id, Sessio
 			const uint32 number   = cmd.zone_to().number();
 			const ZonePoint *best = nullptr, *nearest = nullptr;
 			float best_walk = 0.0f, nearest_dist = 0.0f;
+			// a zone point at (0, 0, 0) beside a boat to the same zone is the boat's own hook (the ship's zoning: North Ro's to Iceclad),
+			// no place to walk to: walking to the zone's middle and asking zoned Dessa (eq3 29 Nov, fleeing a sand giant) into the sea off
+			// Iceclad with no boat. The boat's dock box is the way (below); a zone line spot (ZoneLineSpots) still makes it a line
+			const auto boat_hook = [&](const ZonePoint *zp) {
+				if (zp->x != 0.0f || zp->y != 0.0f || zp->z != 0.0f || ZoneLineSpots().count(zp->number)) {
+					return false;
+				}
+				for (const auto &b : HeadlessMover::Boats()) {
+					if (b.to == zp->target_zone_id) {  // (Boats(): this zone's)
+						return true;
+					}
+				}
+				return false;
+			};
 			for (auto *zp : UsableZonePoints(me)) {
-				if (zp->target_zone_id != zone_id || (number && zp->number != number)) {
+				if (zp->target_zone_id != zone_id || (number && zp->number != number) || boat_hook(zp)) {
 					continue;
 				}
 				const glm::vec3 spot = ZonePointSpot(zp, here);
@@ -1087,7 +1101,7 @@ std::string HeadlessClientManager::Execute(const std::string &session_id, Sessio
 			float boat_walk = 0.0f;
 			if (!best && !number) {
 				for (const auto &b : HeadlessMover::Boats()) {
-					if (b.to != zone_id) {
+					if (b.to != zone_id || !b.ride) {
 						continue;
 					}
 					const glm::vec3 spot = BoatSpot(b);

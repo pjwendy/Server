@@ -341,6 +341,7 @@ const std::vector<HeadlessMover::Boat> &HeadlessMover::Boats()
 			boat.to   = ZoneID(b.at("to").get<std::string>().c_str());
 			const auto &land = b.at("land");
 			boat.land = glm::vec3(land.at(0).get<float>(), land.at(1).get<float>(), land.at(2).get<float>());
+			boat.ride = b.value("ride", true);
 			if (boat.to) {
 				cached.push_back(boat);
 			}

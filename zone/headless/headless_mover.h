@@ -62,6 +62,7 @@ public:
 		float     x1 = 0, x2 = 0, y1 = 0, y2 = 0, z = 0; // the box, and the height of the NPC that makes it
 		uint32    to = 0;                                // the zone it moves you to
 		glm::vec3 land{0.0f};
+		bool      ride = true;                           // false: kept round, never taken (boats.json "ride": its landing strands you, or no floor reaches its box)
 	};
 	static const std::vector<Boat> &Boats();
 	void AllowBoatTo(uint32 zone_id) { m_boat_to = zone_id; }
