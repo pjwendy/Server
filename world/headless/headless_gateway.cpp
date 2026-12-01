@@ -271,12 +271,14 @@ void HeadlessGateway::OnTick()
 					TrySpawn(s);
 				}
 				else if (now > s->deadline_ms) {
+					ReleaseZoning(s);
 					Refuse(s, eqheadless::REFUSED_ZONE_UNAVAILABLE, fmt::format("zone {} did not start", ZoneName(s->zone_id, true)));
 				}
 				break;
 			case Phase::Spawning:
 				if (now > s->deadline_ms) {
 					SendDespawn(s);
+					ReleaseZoning(s);
 					Refuse(s, eqheadless::REFUSED_SPAWN_FAILED, "timed out waiting for the zone to load the character");
 				}
 				break;
@@ -684,6 +686,7 @@ void HeadlessGateway::HandleZoning(ServerPacket *pack)
 		TrySpawn(s);
 	}
 	else if (ZSList::Instance()->TriggerBootup(s->zone_id, s->instance_id) == 0) {
+		ReleaseZoning(s);
 		Refuse(s, eqheadless::REFUSED_ZONE_UNAVAILABLE, "no zone server available for the new zone");
 	}
 }
@@ -755,6 +758,22 @@ void HeadlessGateway::SendBody(Session *s, const char *body, size_t length)
 		return; // held: no SDK to send to (it gets a Snapshot when it's back)
 	}
 	s->connection->Write(out.data(), out.size());
+}
+
+// A zone-in that failed (the zone didn't start, or didn't load the character in time) left the character's world record
+// "zoning", and the next login was refused as already online until the client list dropped it as stale, about 5 minutes
+// (eq1, 29 Nov - 1 Dec: 96 failed zone-ins, every one back in 4.9-5.3 minutes; Elandor's 5 minutes cost the Lady Vox raid of
+// 30 Nov its off-tank). Only a record still "zoning" is let go: one a zone has since taken in (online) is left alone.
+void HeadlessGateway::ReleaseZoning(Session *s)
+{
+	if (!s->character_id) {
+		return;
+	}
+	auto *cle = ClientList::Instance()->FindCLEByCharacterID(s->character_id);
+	if (cle && cle->Online() == CLE_Status::Zoning) {
+		LogInfo("Headless character [{}]: its zone-in failed; its world record let go", s->character);
+		cle->SetOnline(CLE_Status::Offline);
+	}
 }
 
 void HeadlessGateway::Refuse(Session *s, eqheadless::RefusedReason reason, const std::string &detail)

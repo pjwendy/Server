@@ -121,6 +121,7 @@ private:
 	void Send(Session *s, const eqheadless::ServerFrame &frame);
 	void SendBody(Session *s, const char *body, size_t length); // length-prefix a serialized frame
 	void Refuse(Session *s, eqheadless::RefusedReason reason, const std::string &detail);
+	void ReleaseZoning(Session *s);
 	void CloseSoon(Session *s);
 
 	static HeadlessGateway *s_instance;
