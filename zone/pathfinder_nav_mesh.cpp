@@ -28,7 +28,17 @@ namespace {
 	constexpr unsigned char AVOID_AREA = 12;     // an area no navmesh has: the polygons a route keeps out of
 	constexpr float         AVOID_COST = 20.0f;  // ... each unit through one costs this many round
 	constexpr float         AVOID_DZ   = 40.0f;  // ... within this of the mob's height
-	constexpr float         HEADLESS_LAVA_COST = 50.0f; // lava (navbuild marks the headless navmesh's): next to never
+}
+
+// what a unit of lava costs a headless character's route (and a bot's or pet's on the headless navmesh), against 1 for a unit of floor:
+// the rule HeadlessClients:LavaCost. Lava is crossable, at a high cost (the operator, 1 Dec: "leave it as lava which for now they will
+// be able to cross but eventually it will come at a cost"): a route keeps out of it wherever there's another way (Nagafen's drawbridge)
+// and crosses it only where there isn't (the Caverns of Exile's west half). From 25 Nov to 1 Dec it was left out altogether. BL-110:
+// once lava hurts a headless character, this is where its cost follows the damage. puppeteer's navbuild (nav/navbuild/main.cpp,
+// HeadlessFilter) uses the same costs for its route checks: keep the two the same
+static float HeadlessLavaCost()
+{
+	return std::max(1.0f, RuleR(HeadlessClients, LavaCost));
 }
 
 #include "common/compression.h"
@@ -182,13 +192,11 @@ IPathfinder::IPath PathfinderNavmesh::FindRoute(const glm::vec3 &start, const gl
 
 	dtQueryFilter filter;
 	filter.setIncludeFlags(flags);
-	// (a headless link also carries Normal or Water; and a headless route never goes through lava: our characters take no lava damage
-	// (the client reports it, OP_EnvDamage, and the headless mover reports drowning only), so a lava wade was a cheat, leaders crossing
-	// under Nagafen's raised drawbridge at full health; the operator, 25 Nov: avoid it until lava damage is done, BL-110)
-	filter.setExcludeFlags((flags & PathingHeadless) ? PathingLava : PathingHeadless);
+	// (a headless link also carries Normal or Water; lava is crossed only where there's no other way: HeadlessLavaCost)
+	filter.setExcludeFlags((flags & PathingHeadless) ? 0 : PathingHeadless);
 	filter.setAreaCost(0, 1.0f); //Normal
 	filter.setAreaCost(1, 3.0f); //Water
-	filter.setAreaCost(2, (flags & PathingHeadless) ? HEADLESS_LAVA_COST : 5.0f); //Lava (a headless character never takes it lightly)
+	filter.setAreaCost(2, (flags & PathingHeadless) ? HeadlessLavaCost() : 5.0f); //Lava (a headless character never takes it lightly)
 	filter.setAreaCost(4, 1.0f); //PvP
 	filter.setAreaCost(5, 2.0f); //Slime
 	filter.setAreaCost(6, 2.0f); //Ice
@@ -307,7 +315,7 @@ IPathfinder::IPath PathfinderNavmesh::FindPath(const glm::vec3 &start, const glm
 	filter.setExcludeFlags((opts.flags & PathingHeadless) ? 0 : PathingHeadless);
 	filter.setAreaCost(0, opts.flag_cost[0]); //Normal
 	filter.setAreaCost(1, opts.flag_cost[1]); //Water
-	filter.setAreaCost(2, (opts.flags & PathingHeadless) ? HEADLESS_LAVA_COST : opts.flag_cost[2]); //Lava (a bot on its owner's navmesh shies from it as the owner does)
+	filter.setAreaCost(2, (opts.flags & PathingHeadless) ? HeadlessLavaCost() : opts.flag_cost[2]); //Lava (a bot on its owner's navmesh shies from it as the owner does)
 	filter.setAreaCost(4, opts.flag_cost[3]); //PvP
 	filter.setAreaCost(5, opts.flag_cost[4]); //Slime
 	filter.setAreaCost(6, opts.flag_cost[5]); //Ice
@@ -493,13 +501,11 @@ glm::vec3 PathfinderNavmesh::GetRandomLocation(const glm::vec3 &start, int flags
 
 	dtQueryFilter filter;
 	filter.setIncludeFlags(flags);
-	// (a headless link also carries Normal or Water; and a headless route never goes through lava: our characters take no lava damage
-	// (the client reports it, OP_EnvDamage, and the headless mover reports drowning only), so a lava wade was a cheat, leaders crossing
-	// under Nagafen's raised drawbridge at full health; the operator, 25 Nov: avoid it until lava damage is done, BL-110)
+	// (a headless link also carries Normal or Water; a random place to go is never in lava, though a route may cross it: HeadlessLavaCost)
 	filter.setExcludeFlags((flags & PathingHeadless) ? PathingLava : PathingHeadless);
 	filter.setAreaCost(0, 1.0f); //Normal
 	filter.setAreaCost(1, 3.0f); //Water
-	filter.setAreaCost(2, (flags & PathingHeadless) ? HEADLESS_LAVA_COST : 5.0f); //Lava (a headless character never takes it lightly)
+	filter.setAreaCost(2, (flags & PathingHeadless) ? HeadlessLavaCost() : 5.0f); //Lava (a headless character never takes it lightly)
 	filter.setAreaCost(4, 1.0f); //PvP
 	filter.setAreaCost(5, 2.0f); //Slime
 	filter.setAreaCost(6, 2.0f); //Ice
