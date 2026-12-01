@@ -1433,7 +1433,21 @@ void HeadlessMover::Tick()
 		// one we're going to)
 	}
 	else {
-		pos.z = me->GetFixedZ(pos);
+		const float fixed = me->GetFixedZ(pos);
+		// no floor in the zone's map here: GetFixedZ says so with BEST_Z_INVALID (its other callers check it), which this took as
+		// the height. Selka, eq3, 30 Nov 23:04, walking to a minnow's pond in Acrylia: at (-728, -202) the map has nothing under the
+		// bank, and she was put at -99993, under the world, swam up for 40 s and was petitioned out. The route's own height
+		// meanwhile (the navmesh has a floor there), as at a ladder's
+		if (fixed > BEST_Z_INVALID + 1.0f) {
+			pos.z = fixed;
+		}
+		else {
+			const glm::vec3 &b    = m_path[std::min(m_next, m_path.size() - 1)];
+			const glm::vec3 &a    = m_next > 0 && m_next < m_path.size() ? m_path[m_next - 1] : m_pos;
+			const float      span = Flat(a, b);
+			const float      t    = span > 0.01f ? std::clamp(1.0f - Flat(pos, b) / span, 0.0f, 1.0f) : 1.0f;
+			pos.z                 = a.z + (b.z - a.z) * t;
+		}
 		// a floor the navmesh has and the server's collision map doesn't (Crushbone's watchtowers, the
 		// navmesh built from the client's geometry: off a ladder onto one, the map's floor was the ground
 		// under it): where the map's floor is far below the route, the navmesh's floor at the route's
