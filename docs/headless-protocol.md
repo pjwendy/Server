@@ -814,13 +814,14 @@ client -> server the program ends the session on purpose: the character is logge
 | `primary` | uint32 | 17 | the model of what it holds in its primary hand (IT<n>; for an NPC its d_melee_texture1), 0 if none |
 | `secondary` | uint32 | 18 | ... and in its secondary |
 | `casting_spell_id` | uint32 | 19 | the spell it is casting, 0 if none (to interrupt a caster) |
-| `status` | uint32 | 20 | what is on it: 1 mezzed, 2 rooted, 4 stunned, 8 feared or fleeing, 16 charmed (to know a mob is parked, and that a root has broken) |
+| `status` | uint32 | 20 | what is on it: 1 mezzed, 2 rooted, 4 stunned, 8 feared or fleeing, 16 charmed (to know a mob is parked, and that a root has broken); 32 in water (the zone's water map at its position: swimming) |
 | `aggro_range` | float | 21 | what an NPC does about us (the character this stream is for), by the server's own aggro rules (Mob::CheckWillAggro): to route round it and to pull without waking it the radius it notices us in (a sphere round it); 0 for what never aggros (a pet, a merchant's guard that doesn't) |
 | `assist_range` | float | 22 | the radius in which it calls others to help (Mob::GetAssistRange: its assist radius, else its aggro radius) |
 | `aggro` | uint32 | 23 | bits, for an NPC with an aggro range: 1 hostile on sight (its faction toward us scowls: KOS), 2 may aggro (threatening: a quarter chance each look), |
 | `buffs` | repeated [Buff](#buff) | 24 | 4 aggros even a character it cons grey to (always-aggro, undead, or at its level of aggro: the rule Aggro:MinAggroLevel). Invisible, we are not seen. what is on it (our slows, roots, mezzes, damage over time...), for an NPC that is fighting or has us on its hate list: what a fight is doing to it |
 | `bot_skip` | uint32 | 25 | one of our own bots: why its AI last didn't cast what it wanted to, in the last 3 seconds (a heal's refusal outranks any other's): 0 nothing refused, 1 incapacitated (stunned, mezzed, paused), 2 held (^hold, or raid-groupless), 3 catching up with us (Bots:CatchUpDistance), 4 not enough mana, 5 the target out of the spell's range, 6 no line of sight, 7 the spell's recast, 8 we lack its reagents (Bots:UseOwnerReagents), 9 it would pull aggro, 11 silenced or amnesiad. What a raid's post-mortem counts: "this cleric skipped its heals, out of range" |
 | `bot_skip_spell_type` | uint32 | 26 | the bot spell type refused (BotSpellTypes: 0 nuke, 1 regular heal, ...), 65535 when the reason isn't a spell's |
+| `loot` | uint32 | 27 | an NPC's corpse: may the character this stream is for loot it (Corpse::CanPlayerLoot: its killer's group or raid, or anyone once the corpse unlocks, NPC:CorpseUnlockTimer): 0 not a corpse we can tell about (a player's corpse, an older server), 1 ours to loot, 2 another's kill, the server would refuse "you can't loot it right now" (two groups on one mob: only the one that did the most damage loots) |
 
 ### Self
 
@@ -870,6 +871,8 @@ client -> server the program ends the session on purpose: the character is logge
 | `raid` | repeated [RaidMember](#raidmember) | 42 | the raid we are in, everyone in it (ourselves too); empty when not in one |
 | `resists` | [Resists](#resists) | 43 | our resists now: base, gear, buffs and AAs, as the client's inventory window shows them |
 | `gear_resists` | [Resists](#resists) | 44 | the same without our buffs (base, gear, AAs): what a raid's readiness counts, its own buffs added |
+| `in_water` | bool | 45 | in water (the zone's water map at our position: swimming, the head above or under it) |
+| `mounted` | bool | 46 | on a mount (a horse, a drogmor: Client::GetHorseId; the server moves us at its speed, and a mount meditates as sitting) |
 
 ### Gem
 

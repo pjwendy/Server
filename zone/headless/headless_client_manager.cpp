@@ -2546,6 +2546,15 @@ static uint32 BotSkipOf(Mob *mob, Client *me)
 	return reason ? (reason | (static_cast<uint32>(spell_type) << 8)) : 0;
 }
 
+// an NPC's corpse: 1 me may loot it (on its looters, or it has none: unlocked), 2 another group's kill; 0 for anything else
+static uint32 LootOf(Mob *mob, Client *me)
+{
+	if (!me || !mob->IsCorpse() || !mob->CastToCorpse()->IsNPCCorpse()) {
+		return 0;
+	}
+	return mob->CastToCorpse()->CanPlayerLoot(me->CharacterID()) ? 1u : 2u;
+}
+
 void HeadlessClientManager::FillSpawn(eqheadless::Spawn *out, Mob *mob, Client *me)
 {
 	out->set_id(mob->GetID());
@@ -2577,6 +2586,7 @@ void HeadlessClientManager::FillSpawn(eqheadless::Spawn *out, Mob *mob, Client *
 		out->set_bot_skip(skip & 0xFF);
 		out->set_bot_skip_spell_type(skip >> 8);
 	}
+	out->set_loot(LootOf(mob, me));
 
 	// what it does about us, by the rules of Mob::CheckWillAggro (its faction toward the character, the level rules), without the parts that change at once
 	// (our invisibility, line of sight, the quarter chance of a threatening look): the character works those out
@@ -2951,6 +2961,7 @@ void HeadlessClientManager::Publish(const std::string &session_id, bool snapshot
 		const uint32 status   = SpawnStatusOf(mob);
 		const uint64 buff_sig = BuffSigOf(mob, me);
 		const uint32 bot_skip = BotSkipOf(mob, me);
+		const uint32 loot     = LootOf(mob, me);
 		auto seen = session.seen.find(id);
 		const bool is_new = seen == session.seen.end();
 		if (!is_new) {
@@ -2959,7 +2970,8 @@ void HeadlessClientManager::Publish(const std::string &session_id, bool snapshot
 				std::fabs(s.z - mob->GetZ()) < MOVE_EPSILON && s.heading == mob->GetHeading() &&
 				s.hp_pct == hp_pct && s.level == mob->GetLevel() && s.name == mob->GetCleanName() &&
 				s.target_id == (mob->GetTarget() ? mob->GetTarget()->GetID() : 0) && s.mana_pct == mana_pct &&
-				s.casting_spell_id == casting && s.status == status && s.buff_sig == buff_sig && s.bot_skip == bot_skip) {
+				s.casting_spell_id == casting && s.status == status && s.buff_sig == buff_sig && s.bot_skip == bot_skip &&
+				s.loot == loot) {
 				return;
 			}
 		}
@@ -2967,7 +2979,7 @@ void HeadlessClientManager::Publish(const std::string &session_id, bool snapshot
 		FillSpawn(snapshot ? frame.mutable_snapshot()->add_spawns() : frame.mutable_delta()->add_spawns_changed(), mob, me);
 		session.seen[id] = SeenSpawn{
 			mob->GetX(), mob->GetY(), mob->GetZ(), mob->GetHeading(), hp_pct, mob->GetLevel(), mob->GetCleanName(),
-			mob->GetTarget() ? mob->GetTarget()->GetID() : 0u, mana_pct, casting, status, buff_sig, bot_skip
+			mob->GetTarget() ? mob->GetTarget()->GetID() : 0u, mana_pct, casting, status, buff_sig, bot_skip, loot
 		};
 		changed = true;
 	};

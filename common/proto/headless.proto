@@ -456,6 +456,10 @@ message Spawn {
   // 11 silenced or amnesiad. What a raid's post-mortem counts: "this cleric skipped its heals, out of range"
   uint32    bot_skip            = 25;
   uint32    bot_skip_spell_type = 26; // the bot spell type refused (BotSpellTypes: 0 nuke, 1 regular heal, ...), 65535 when the reason isn't a spell's
+  // an NPC's corpse: may the character this stream is for loot it (Corpse::CanPlayerLoot: its killer's group or raid, or anyone once the
+  // corpse unlocks, NPC:CorpseUnlockTimer): 0 not a corpse we can tell about (a player's corpse, an older server), 1 ours to loot, 2 another's
+  // kill, the server would refuse "you can't loot it right now" (two groups on one mob: only the one that did the most damage loots)
+  uint32    loot                = 27;
 }
 
 message Self {

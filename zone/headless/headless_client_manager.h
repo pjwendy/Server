@@ -85,6 +85,7 @@ private:
 		uint32 status = 0;
 		uint64 buff_sig = 0; // which spells are on it (and about when they end)
 		uint32 bot_skip = 0; // our bot's Bot::RecentSkip (reason | spell type << 8)
+		uint32 loot = 0;     // an NPC corpse: 1 ours to loot, 2 another's kill (LootOf)
 	};
 
 	struct Session {
