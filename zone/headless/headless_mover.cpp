@@ -112,6 +112,21 @@ namespace {
 	// Kerra Isle), and two with an air supply of their own (the Sleeper's Tomb, the Catacombs of Dranik)
 	constexpr uint32 BREATHE_ANYWAY[]    = {24, 35, 74};
 	constexpr uint32 SLEEPER_ZONE = 128, SLEEPER_AIR = 127, DRANIK_CATACOMBS_ZONE = 330, DRANIK_AIR = 256;
+	// lava (the client's, RoF2 eqgame.exe: FUN_00459860, called once a second after the breath routine): the zone's lava_damage less
+	// the fire resist over LAVA_RESIST_DIV, at least min_lava_damage. Two zones of its own: the Caverns of Exile divide by 5, and the
+	// Crypt of Decay's takes disease resist, reported as damage type 244
+	constexpr int    LAVA_RESIST_DIV     = 3;
+	constexpr uint32 LAVA_FIFTH_ZONE     = 278;   // soldungc
+	constexpr int    LAVA_FIFTH_DIV      = 5;
+	constexpr uint32 LAVA_DISEASE_ZONE   = 200;   // codecay
+	constexpr uint8  LAVA_DISEASE_TYPE   = 244;
+	// a route may take at most this share of the character's maximum hit points in lava (TooHot), at the lava's damage per second
+	constexpr float  LAVA_SHARE          = 0.5f;
+	constexpr float  LAVA_STEP           = 4.0f;    // the route looked at this often for lava
+	// standing still in lava: the nearest navmesh floor that isn't lava, looked for this far across (and up or down)
+	constexpr float  LAVA_OUT_RINGS[]    = {15.0f, 40.0f, 100.0f, 200.0f};
+	constexpr float  LAVA_OUT_DZ         = 30.0f;
+	constexpr uint64 LAVA_OUT_RETRY_MS   = 30000;   // no way out found: looked for again after this
 	// the mover takes the links added for headless characters (PathingHeadless) as well as the zone's own
 	constexpr int    MOVER_FLAGS         = PathingNotDisabled | PathingHeadless;
 	constexpr float  PORTAL_CLIMB_FLAT   = 60.0f; // a navmesh portal link no further across than this is a ladder or a drop (PlanRoute)
@@ -170,7 +185,7 @@ static int EffectTotal(Client *me, uint16 effect); // (below, with breath)
 HeadlessMover::HeadlessMover(NullStream *stream, DoneCallback on_done)
 	: m_stream(stream), m_on_done(std::move(on_done))
 {
-	m_breath_timer = std::make_unique<EQ::Timer>(BREATH_MS, true, [this](EQ::Timer *) { Breathe(); });
+	m_breath_timer = std::make_unique<EQ::Timer>(BREATH_MS, true, [this](EQ::Timer *) { Breathe(); Burn(); });
 }
 
 HeadlessMover::~HeadlessMover() = default;
@@ -191,9 +206,10 @@ bool HeadlessMover::PlanRoute(const glm::vec3 &start, const glm::vec3 &destinati
 		const size_t mobs = threats.size(); // (before the boats go in)
 		auto past_them = [&]() {
 			Client *me = m_stream->GetClient();
-			LogHeadlessClient("[{}] the way round [{}] mobs is too deep: past them instead", me ? me->GetCleanName() : "?", mobs);
+			LogHeadlessClient("[{}] the way round [{}] mobs is too deep or too hot: past them instead", me ? me->GetCleanName() : "?", mobs);
 			m_avoid    = false;
 			m_too_deep = false;
+			m_too_hot  = false;
 			return PlanRoute(start, destination, through_zone_lines);
 		};
 		// the boats' boxes: round them whatever the walk (a circle round each: FindRouteAvoiding leaves one round the start or the destination)
@@ -265,11 +281,11 @@ bool HeadlessMover::PlanRoute(const glm::vec3 &start, const glm::vec3 &destinati
 				m_partial = true; // walk it, then plan again from its end
 				FollowSwims(start);
 				SwimOnSurface(start);
-				if (TooLongUnder(start) || !MarkJumps(start)) {
+				if (TooLongUnder(start) || TooHot(start) || !MarkJumps(start)) {
 					m_path.clear();
 					m_jump_at.clear();
 					m_partial = false;
-					return m_too_deep && mobs ? past_them() : false;
+					return (m_too_deep || m_too_hot) && mobs ? past_them() : false;
 				}
 				return true;
 			}
@@ -296,10 +312,10 @@ bool HeadlessMover::PlanRoute(const glm::vec3 &start, const glm::vec3 &destinati
 		if (!via_lift) {
 			FollowSwims(start);
 			SwimOnSurface(start);
-			if (TooLongUnder(start) || !MarkJumps(start)) {
+			if (TooLongUnder(start) || TooHot(start) || !MarkJumps(start)) {
 				m_path.clear();
 				m_jump_at.clear();
-				return m_too_deep && mobs ? past_them() : false;
+				return (m_too_deep || m_too_hot) && mobs ? past_them() : false;
 			}
 		}
 	}
@@ -1026,6 +1042,148 @@ std::string HeadlessMover::RecentEnvironmentDamage(uint64 within_ms) const
 	return m_env_damage_at && Timer::GetCurrentTime() - m_env_damage_at <= within_ms ? m_env_damage : std::string();
 }
 
+int HeadlessMover::LavaDamage(Client *me)
+{
+	if (!me || !zone || !RuleB(HeadlessClients, LavaDamage)) {
+		return 0;
+	}
+	const bool decay   = zone->GetZoneID() == LAVA_DISEASE_ZONE;
+	const int  resist  = decay ? me->GetDR() : me->GetFR();
+	const int  div     = zone->GetZoneID() == LAVA_FIFTH_ZONE ? LAVA_FIFTH_DIV : LAVA_RESIST_DIV;
+	int        damage  = static_cast<int>(zone->newzone_data.lava_damage) - resist / div;
+	const int  minimum = static_cast<int>(zone->newzone_data.min_lava_damage);
+	if (damage < minimum) {
+		damage = minimum;
+	}
+	return std::max(0, damage);
+}
+
+bool HeadlessMover::InLava(Client *me, const glm::vec3 &pos)
+{
+	if (!zone || !zone->HasWaterMap()) {
+		return false;
+	}
+	// (the feet as well as where the client says it is: Nagafen's lava pit is six units deep, -21 to -15, and a character wading it
+	// stood at -14 to -20)
+	const float feet = me ? me->GetZOffset() : 0.0f;
+	return zone->watermap->InLava(pos) || zone->watermap->InLava(pos - glm::vec3(0.0f, 0.0f, std::max(0.0f, feet - 0.5f)));
+}
+
+void HeadlessMover::Burn()
+{
+	Client *me = m_stream->GetClient();
+	if (!me || me->GetHP() <= 0 || !zone || !zone->HasWaterMap()) {
+		return;
+	}
+	const glm::vec3 pos(me->GetX(), me->GetY(), me->GetZ());
+	if (!InLava(me, pos)) {
+		return;
+	}
+	const int damage = LavaDamage(me);
+	if (damage > 0) {
+		// as the client reports it: the server takes it from there (GM status, invulnerability, the rules, death)
+		const bool decay = zone->GetZoneID() == LAVA_DISEASE_ZONE;
+		auto app = new EQApplicationPacket(OP_EnvDamage, sizeof(EnvDamage2_Struct));
+		auto *ed = reinterpret_cast<EnvDamage2_Struct *>(app->pBuffer);
+		ed->id       = me->GetID();
+		ed->damage   = damage;
+		ed->dmgtype  = decay ? LAVA_DISEASE_TYPE : static_cast<uint8>(EQ::constants::EnvironmentalDamage::Lava);
+		ed->constant = 0xFFFF;
+		m_stream->Inject(app);
+		m_env_damage    = EQ::constants::GetEnvironmentalDamageName(EQ::constants::EnvironmentalDamage::Lava);
+		m_env_damage_at = Timer::GetCurrentTime();
+		LogHeadlessClient("[{}] in lava at [{:.0f}, {:.0f}, {:.0f}]: [{}] hit points (fire resist [{}]), [{}] of [{}] left",
+			me->GetCleanName(), pos.x, pos.y, pos.z, damage, me->GetFR(), me->GetHP(), me->GetMaxHP());
+	}
+	if (me->GetHP() > 0 && !m_moving) {
+		LeaveLava(me, pos);
+	}
+}
+
+bool HeadlessMover::LeaveLava(Client *me, const glm::vec3 &pos)
+{
+	if (!zone->HeadlessPathing() || me->GetGM() || RunSpeed(me) <= 0.0f || me->IsFeared() || me->IsStunned() || me->IsMezzed() ||
+		me->IsRooted()) {
+		return false;
+	}
+	const uint64 now = Timer::GetCurrentTime();
+	if (m_lava_out_at && now - m_lava_out_at < LAVA_OUT_RETRY_MS) {
+		return false;
+	}
+	for (float r : LAVA_OUT_RINGS) {
+		glm::vec3 to(0.0f);
+		if (!zone->HeadlessPathing()->NavNearest(pos, glm::vec3(r, r, LAVA_OUT_DZ), to, MOVER_FLAGS & ~PathingLava) || InLava(me, to)) {
+			continue;
+		}
+		m_notes.clear();
+		m_jumping   = SIZE_MAX;
+		m_through   = false;
+		m_avoid     = false;
+		m_final     = to;
+		m_legs      = 0;
+		m_too_deep  = false;
+		m_too_hot   = false;
+		m_cant_jump = false;
+		if (!PlanRoute(pos, to, false) || m_stop_at_end || m_partial || m_path.empty()) {
+			m_path.clear();
+			m_jump_at.clear();
+			m_partial = false;
+			continue;
+		}
+		m_quiet       = true;
+		m_lava_out_at = 0;
+		Go(me, pos);
+		LogHeadlessClient("[{}] standing in lava: stepping out to [{:.0f}, {:.0f}, {:.0f}], [{:.0f}] units off", me->GetCleanName(),
+			to.x, to.y, to.z, glm::length(to - pos));
+		return true;
+	}
+	m_lava_out_at = now;
+	LogHeadlessClient("[{}] standing in lava at [{:.0f}, {:.0f}, {:.0f}]: no floor out of it within [{:.0f}] units",
+		me->GetCleanName(), pos.x, pos.y, pos.z, LAVA_OUT_RINGS[std::size(LAVA_OUT_RINGS) - 1]);
+	return false;
+}
+
+bool HeadlessMover::TooHot(const glm::vec3 &start)
+{
+	Client *me = m_stream->GetClient();
+	if (!me || !zone || !zone->HasWaterMap() || m_path.empty() || me->GetGM()) {
+		return false;
+	}
+	const int   damage = LavaDamage(me);
+	const float speed  = AirSpeed(me); // (the speed we're sure to keep the whole way)
+	if (damage <= 0 || speed <= 0.0f) {
+		return false;
+	}
+	const float limit = me->GetMaxHP() * LAVA_SHARE / damage * speed; // units of lava, in all
+	// the stretch we're in already doesn't count: in lava now, the way out is what we want
+	bool      first = InLava(me, start);
+	float     hot   = 0.0f;
+	glm::vec3 prev  = start;
+	for (const auto &p : m_path) {
+		const float len   = glm::length(p - prev);
+		const int   steps = std::max(1, static_cast<int>(std::ceil(len / LAVA_STEP)));
+		for (int i = 1; i <= steps; ++i) {
+			const glm::vec3 at = prev + (p - prev) * (static_cast<float>(i) / steps);
+			if (!InLava(me, at)) {
+				first = false;
+				continue;
+			}
+			if (first) {
+				continue;
+			}
+			hot += len / steps;
+			if (hot > limit) {
+				LogHeadlessClient("[{}] the route crosses over [{:.0f}] units of lava by [{:.0f}, {:.0f}, {:.0f}] ([{}] hit points a second, [{}] at most: [{:.0f}] units)",
+					me->GetCleanName(), hot, at.x, at.y, at.z, damage, me->GetMaxHP(), limit);
+				m_too_hot = true;
+				return true;
+			}
+		}
+		prev = p;
+	}
+	return false;
+}
+
 float HeadlessMover::Check(const glm::vec3 &destination)
 {
 	Client *me = m_stream->GetClient();
@@ -1114,9 +1272,11 @@ std::string HeadlessMover::Start(const glm::vec3 &destination, bool through_zone
 		Stop(Result::Stopped);
 	}
 	m_notes.clear();
+	m_quiet = false; // (the runner's walk now, not ours)
 
 	const glm::vec3 start(me->GetX(), me->GetY(), me->GetZ());
 	m_too_deep  = false;
+	m_too_hot   = false;
 	m_cant_jump = false;
 	m_jumping   = SIZE_MAX;
 	m_through = through_zone_lines;
@@ -1127,7 +1287,7 @@ std::string HeadlessMover::Start(const glm::vec3 &destination, bool through_zone
 		if (StepOntoNavmesh(start, destination)) {
 			// a few steps onto the navmesh, then the way from there
 		}
-		else if (!m_too_deep && !m_cant_jump && through_zone_lines && Flat(start, destination) <= ZONE_GAP && std::fabs(start.z - destination.z) <= ZONE_GAP_DZ &&
+		else if (!m_too_deep && !m_too_hot && !m_cant_jump && through_zone_lines && Flat(start, destination) <= ZONE_GAP && std::fabs(start.z - destination.z) <= ZONE_GAP_DZ &&
 			StraightWalkable(start, destination)) {
 			LogHeadlessClient("[{}] no navmesh route to the zone line [{:.0f}] units away: walking straight",
 				me->GetCleanName(), Flat(start, destination));
@@ -1139,6 +1299,9 @@ std::string HeadlessMover::Start(const glm::vec3 &destination, bool through_zone
 		else {
 			if (m_too_deep) {
 				Note("too_deep", start, destination); // (this character's air, not the navmesh's fault)
+			}
+			else if (m_too_hot) {
+				Note("too_hot", start, destination); // (this character's hit points, not the navmesh's fault)
 			}
 			else if (m_cant_jump) {
 				Note("cant_jump", start, destination); // (this character's endurance, or jumping off: not the navmesh's)
@@ -1232,6 +1395,7 @@ std::string HeadlessMover::Surface()
 		Stop(Result::Stopped);
 	}
 	m_notes.clear();
+	m_quiet       = false;
 	m_path        = {target};
 	m_jump_at.clear();
 	m_jumping     = SIZE_MAX;
@@ -1263,6 +1427,10 @@ void HeadlessMover::Stop(Result why)
 		SendUpdate(m_pos, me->GetHeading(), 0); // standing still
 	}
 
+	if (m_quiet) {
+		m_quiet = false; // (the mover's own walk out of lava: the runner didn't ask for it, so it isn't told)
+		return;
+	}
 	m_on_done(why, m_pos);
 }
 
@@ -1523,10 +1691,11 @@ void HeadlessMover::Tick()
 		}
 		const bool too_many = ++m_legs > PARTIAL_LEGS; // (the search's limit, not the navmesh's)
 		m_too_deep  = false;
+		m_too_hot   = false;
 		m_cant_jump = false;
 		m_jumping   = SIZE_MAX;
 		if (too_many || !PlanRoute(pos, m_final, m_through)) {
-			if (!m_too_deep && !m_cant_jump && m_through && Flat(pos, m_final) <= ZONE_GAP && std::fabs(pos.z - m_final.z) <= ZONE_GAP_DZ &&
+			if (!m_too_deep && !m_too_hot && !m_cant_jump && m_through && Flat(pos, m_final) <= ZONE_GAP && std::fabs(pos.z - m_final.z) <= ZONE_GAP_DZ &&
 				StraightWalkable(pos, m_final)) {
 				LogHeadlessClient("[{}] the navmesh ends [{:.0f}] units short of the zone line: walking the rest",
 					me->GetCleanName(), Flat(pos, m_final));
@@ -1543,6 +1712,9 @@ void HeadlessMover::Tick()
 			}
 			if (m_too_deep) {
 				Note("too_deep", pos, m_final);
+			}
+			else if (m_too_hot) {
+				Note("too_hot", pos, m_final);
 			}
 			else if (m_cant_jump) {
 				Note("cant_jump", pos, m_final);

@@ -34,12 +34,9 @@ namespace {
 // the rule HeadlessClients:LavaCost. Lava is crossable, at a high cost (the operator, 1 Dec: "leave it as lava which for now they will
 // be able to cross but eventually it will come at a cost"): a route keeps out of it wherever there's another way (Nagafen's drawbridge)
 // and crosses it only where there isn't (the Caverns of Exile's west half). From 25 Nov to 1 Dec it was left out altogether. BL-110:
-// once lava hurts a headless character, this is where its cost follows the damage. puppeteer's navbuild (nav/navbuild/main.cpp,
+// lava hurts a headless character since 3 Dec, and its cost follows the damage. puppeteer's navbuild (nav/navbuild/main.cpp,
 // HeadlessFilter) uses the same costs for its route checks: keep the two the same
-static float HeadlessLavaCost()
-{
-	return std::max(1.0f, RuleR(HeadlessClients, LavaCost));
-}
+static float HeadlessLavaCost(); // (below: it reads the zone)
 
 #include "common/compression.h"
 #include "zone/client.h"
@@ -53,6 +50,19 @@ static float HeadlessLavaCost()
 #include <vector>
 
 extern Zone *zone;
+
+static float HeadlessLavaCost()
+{
+	// (BL-110, 3 Dec: lava hurts a headless character as the client works it out, HeadlessMover::LavaDamage; the cost follows the zone's
+	// damage at no resist, the rule's at 50 a second. Every zone's lava_damage is 50 today, so navbuild's flat --lava-cost still agrees)
+	constexpr float RULE_AT_DAMAGE = 50.0f;
+	const float     rule           = RuleR(HeadlessClients, LavaCost);
+	if (!zone || !RuleB(HeadlessClients, LavaDamage)) {
+		return std::max(1.0f, rule);
+	}
+	const float hurts = static_cast<float>(std::max(zone->newzone_data.lava_damage, zone->newzone_data.min_lava_damage));
+	return std::max(1.0f, rule * hurts / RULE_AT_DAMAGE);
+}
 
 struct PathfinderNavmesh::Implementation
 {

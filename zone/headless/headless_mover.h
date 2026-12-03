@@ -101,11 +101,19 @@ public:
 	// left, drowning takes an eighth of the character's hit points a second, reported to the server as
 	// the client does (OP_EnvDamage, drowning). Air in seconds, now and at most
 	int Air(); // (not counted yet, just in: full)
-	// what last hurt us that wasn't a mob (drowning), if it was within the last few seconds: a death
+	// what last hurt us that was not a mob (drowning, lava), if it was within the last few seconds: a death
 	// with no killer names it
 	std::string RecentEnvironmentDamage(uint64 within_ms = 3000) const;
 	static int MaxAir(Client *me);
 	static bool CanBreathe(Client *me);
+	// lava, as the client works it out (RoF2's eqgame.exe, read with Ghidra: FUN_00459860, run once a second right after the breath
+	// routine): standing in lava takes the zone's lava_damage less a third of the character's fire resist (a fifth in the Caverns of
+	// Exile; the Crypt of Decay's takes disease resist, as damage type 244), never less than the zone's min_lava_damage; it doesn't
+	// scale with level. Reported to the server as the client does (OP_EnvDamage), so GM status, invulnerability and death are the server's.
+	// Per second, at this character's resists now; 0 when lava doesn't hurt (the rule off, no zone)
+	static int LavaDamage(Client *me);
+	// the feet or the body in a lava region of the zone's water map
+	static bool InLava(Client *me, const glm::vec3 &pos);
 
 	// the zone's side files (swims, jumps, ladders, teleports) read again on their next use: Zone::ReloadNavmeshes
 	static void ForgetZoneFiles() { ++s_files_generation; }
@@ -114,6 +122,13 @@ private:
 	inline static uint32_t s_files_generation = 0;
 	void Tick();
 	void Breathe(); // once a second
+	// once a second, after Breathe: in lava, the client's lava damage; and standing still in it (no walk), step out to the nearest floor
+	// that isn't lava, as a player does (a walk of the mover's own: no MoveEvent for it, the runner's next order replaces it)
+	void Burn();
+	bool LeaveLava(Client *me, const glm::vec3 &pos);
+	// m_path (planned from start) crosses more lava than this character can take (LAVA_SHARE of its maximum hit points at the lava
+	// damage per second, at the speed it's sure to keep): sets m_too_hot. The stretch it stands in already doesn't count
+	bool TooHot(const glm::vec3 &start);
 	void Go(Client *me, const glm::vec3 &start); // m_path planned: stand up and start walking it
 	// fills m_path (and the lift plan) for a walk from start; false if there's no way there
 	bool PlanRoute(const glm::vec3 &start, const glm::vec3 &destination, bool through_zone_lines);
@@ -222,6 +237,9 @@ private:
 	int                    m_air = -1; // seconds of air left (-1: not counted yet, so full)
 	bool                   m_too_deep = false; // the last plan was refused for keeping the head under too long
 	bool                   m_cant_jump = false; // ... or for a jump this character can't make
+	bool                   m_too_hot = false;   // ... or for more lava than this character can take (TooHot)
+	bool                   m_quiet = false;     // this walk is the mover's own (out of lava): no done callback for it
+	uint64                 m_lava_out_at = 0;   // when LeaveLava last looked for a way out and found none
 	std::vector<bool>      m_jump_at;           // m_jump_at[i]: the step to m_path[i] is a jump
 	size_t                 m_jumping = SIZE_MAX; // the step being jumped (m_path index), and from where
 	glm::vec3              m_jump_from{0.0f};
