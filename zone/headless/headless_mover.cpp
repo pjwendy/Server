@@ -51,6 +51,8 @@ static float FloorBelow(const glm::vec3 &p); // the floor under a point (below)
 
 namespace {
 	constexpr uint64 TICK_MS        = 100;
+	constexpr uint64 CATCH_UP_TICKS = 5;    // a late tick moves us for the time since the last one, at most this many ticks' worth
+	constexpr uint64 LATE_LOG_MS    = 60000; // late ticks reported at most this often
 	// mob movement uses frame_time * speed * 0.4 * 1.45 (mob_movement_manager.cpp); match it
 	constexpr float  SPEED_TO_UNITS = 0.4f * 1.45f;
 	constexpr float  ARRIVE_EPSILON = 0.5f;
@@ -1193,6 +1195,7 @@ void HeadlessMover::Go(Client *me, const glm::vec3 &start)
 	m_pos          = start;
 	m_progress_pos = start;
 	m_progress_ms  = NowMs();
+	m_last_tick_ms = m_progress_ms;
 	m_timer        = std::make_unique<EQ::Timer>(TICK_MS, true, [this](EQ::Timer *) { Tick(); });
 }
 
@@ -1337,6 +1340,30 @@ void HeadlessMover::Tick()
 	}
 
 	const uint64 now   = NowMs();
+	// how long this tick stands for: a busy zone runs its timers late, and a tick that moved us TICK_MS's worth whenever it came moved
+	// everyone in a crowded zone at a fraction of their speed. Lavastorm with eq1's Nagafen raid marching through it: the surveyor at 42 units
+	// a second against its 92, four zone lines "STOPPED" out of time, struck from the routes, and no way left to Nagafen's lair (2-3 Dec)
+	const uint64 since = m_last_tick_ms ? now - m_last_tick_ms : TICK_MS;
+	m_last_tick_ms     = now;
+	const uint64 dt    = std::min<uint64>(std::max<uint64>(since, 1), TICK_MS * CATCH_UP_TICKS);
+	m_ticks++;
+	if (since > TICK_MS * 2) {
+		m_late_ticks++;
+		m_late_worst_ms = std::max(m_late_worst_ms, since);
+	}
+	if (!m_late_since_ms) {
+		m_late_since_ms = now;
+	}
+	else if (now - m_late_since_ms >= LATE_LOG_MS) {
+		if (m_late_ticks) {
+			LogHeadlessClient("[{}] the zone's timers ran late: [{}] of [{}] move ticks over [{}] ms, the worst [{}] ms (the move keeps up)",
+				me->GetCleanName(), m_late_ticks, m_ticks, TICK_MS * 2, m_late_worst_ms);
+		}
+		m_late_since_ms = now;
+		m_late_ticks    = 0;
+		m_ticks         = 0;
+		m_late_worst_ms = 0;
+	}
 
 	if (m_lift_phase != LiftPhase::None && HandleLift(now)) {
 		m_progress_ms  = now; // waiting for or riding a lift isn't being stuck
@@ -1356,7 +1383,7 @@ void HeadlessMover::Tick()
 	}
 
 	const float  speed = RunSpeed(me); // units per second; 0 when rooted/stunned
-	float        step  = speed * (TICK_MS / 1000.0f);
+	float        step  = speed * (dt / 1000.0f);
 
 	glm::vec3 pos = m_pos;
 	while (step > 0.0f && m_next < m_path.size()) {

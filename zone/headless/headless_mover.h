@@ -232,6 +232,13 @@ private:
 	glm::vec3 m_progress_pos{0.0f};
 	uint64    m_progress_ms = 0;
 
+	// the time the move covers: since the last tick, not TICK_MS, so a zone running its timers late doesn't slow us (Tick)
+	uint64 m_last_tick_ms  = 0;
+	uint64 m_late_since_ms = 0;  // the window the late ticks are counted in, and logged once a minute
+	uint32 m_late_ticks    = 0;
+	uint32 m_ticks         = 0;
+	uint64 m_late_worst_ms = 0;
+
 	// the door we clicked and are waiting on
 	uint32 m_door_entity  = 0;
 	uint64 m_door_wait_ms = 0;
