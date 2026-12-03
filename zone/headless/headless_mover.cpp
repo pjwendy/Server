@@ -1667,6 +1667,12 @@ bool HeadlessMover::HandleDoors(uint64 now)
 			if (!l || l == door || l->GetTriggerDoorID() != door->GetDoorID() || l->GetOpenType() == LIFT_OPEN_TYPE || l->HasDestinationZone()) {
 				continue;
 			}
+			// the other leaf of a double door (it and this door trigger each other) is no lever: clicked while it stood open it only
+			// shut itself and this one stayed shut (Echo Caverns' ESDOORS301 pair, doors 3 and 4: "door_wont_open" 78 times, 36
+			// characters, 14 Nov - 2 Dec). This door is clicked itself; the server opens its partner with it
+			if (door->GetTriggerDoorID() == l->GetDoorID()) {
+				continue;
+			}
 			const auto &lp = l->GetPosition();
 			const float d = glm::length(glm::vec3(lp.x - m_pos.x, lp.y - m_pos.y, lp.z - m_pos.z));
 			if (d < lever_dist) {
