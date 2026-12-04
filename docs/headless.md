@@ -233,7 +233,7 @@ eqmq gives each one a method, and most a MacroQuest slash command too.
 | `consider` | `/consider` a spawn: its con colour and faction standing. |
 | `loot` | Loot a corpse (everything the character may take; `peek`: take nothing, see what's on it in `left`; `only`: just these item names). |
 | `merchant`, `buy`, `sell` | Open a merchant's window, buy, sell. |
-| `give` | Hand items (a stack's quantity, or all of it) to an NPC beside the character, as the trade window does: the NPC's script takes them (a quest's hand-in of one item or several). |
+| `give` | Hand items (a stack's quantity, or all of it) to an NPC beside the character, as the trade window does: the NPC's script takes them (a quest's hand-in of one item or several), and coin with them (platinum, gold, silver, copper, each as the script asks it: a coin the character is short of is made from a bigger one; with not enough, nothing is given). |
 | `coin` | Move coin between what the character carries and its bank, beside a banker, as the bank window does. |
 | `move_item` | Move items between slots, bags and the bank: equip, unequip, or put something on the cursor to hand to one of the character's bots (`^inventorygive`, or `^pack give`). |
 | `ability` | A combat ability as the client's buttons send it: kick, bash, backstab, the monk strikes, frenzy, intimidation and taunt on the target; sneak, hide and feign death on yourself. |

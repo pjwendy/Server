@@ -302,7 +302,7 @@ merchants, as the client's merchant window: open (stand within ~20 units), buy a
 
 ### GiveCommand
 
-hand an item (an inventory slot: a stack's quantity, 0 for all of it) to an NPC beside us, as the client's trade window does: the NPC's script takes it (a quest's hand-in, the Priest of Luclin's soulstone) more: further items in the same trade (a hand-in of several: a quest's script looks at the whole trade), up to the window's eight
+hand an item (an inventory slot: a stack's quantity, 0 for all of it) to an NPC beside us, as the client's trade window does: the NPC's script takes it (a quest's hand-in, the Priest of Luclin's soulstone) more: further items in the same trade (a hand-in of several: a quest's script looks at the whole trade), up to the window's eight platinum..copper: coin put in the trade with the items, as the window's coin slots (a quest that wants "a bear skin and 15 gold": the script compares each coin exactly, so 15 gold is not 1 platinum 5 gold). Taken from what we carry; a coin we're short of is made from a bigger one first, as the client's coin change does (1 platinum into 10 gold, the rest kept). Not enough: nothing is given (an error)
 
 | Field | Type | # | Notes |
 |---|---|---|---|
@@ -310,6 +310,10 @@ hand an item (an inventory slot: a stack's quantity, 0 for all of it) to an NPC 
 | `slot` | int32 | 2 |  |
 | `quantity` | uint32 | 3 |  |
 | `more` | repeated [GiveItem](#giveitem) | 4 |  |
+| `platinum` | uint32 | 5 |  |
+| `gold` | uint32 | 6 |  |
+| `silver` | uint32 | 7 |  |
+| `copper` | uint32 | 8 |  |
 
 ### GiveItem
 
