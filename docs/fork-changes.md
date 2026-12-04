@@ -8,6 +8,12 @@ build: fixes to upstream bugs found while running the module (each its own commi
 offered upstream), and changes to bots, pathing and rules. They're listed here. Every rule they add
 defaults to upstream's behaviour unless noted.
 
+`headless` is upstream's `master` with these commits on top; upstream is merged in from time to time
+(last: [dbb9b60](https://github.com/pjwendy/Server/commit/dbb9b60a1), upstream as of 18 Nov 2026).
+The module itself (`world/headless/`, `zone/headless/`, `common/proto/headless.proto`) is described in
+[headless.md](headless.md), its protocol in [headless-protocol.md](headless-protocol.md); its one
+database table, `headless_client_tokens`, is created by world when it starts.
+
 ## Bug fixes to upstream code
 
 | Commit | Fix |
@@ -26,6 +32,10 @@ defaults to upstream's behaviour unless noted.
 | [f1ea6a7](https://github.com/pjwendy/Server/commit/f1ea6a779) | Pathing: long off-mesh links are joined at their far end when a navmesh loads. |
 | [a27eeb5](https://github.com/pjwendy/Server/commit/a27eeb5c9) | `command.h` includes `<map>` for the `std::map` it declares. |
 | [91fd942](https://github.com/pjwendy/Server/commit/91fd942a3) | Database credentials were written to the log. |
+| [1c53841](https://github.com/pjwendy/Server/commit/1c5384179) | Doors: a double door's two leaves (doors that trigger each other) passed each click on as a toggle, so a leaf clicked open while its partner stood open shut the partner, and the pair fell out of step. The partner is now opened (or its close timer restarted), never toggled; one-way triggers (levers, portcullises, lifts) keep the toggle. |
+| [909ff9c](https://github.com/pjwendy/Server/commit/909ff9cd1) | With `Zone:StateSavingOnShutdown`, a restored spawn point took its respawn time and variance from the saved copy, which is re-saved at every shutdown, so a changed `spawn2.respawntime` never took effect. They come from `spawn2` now, as the location already did. |
+| [a221fb9](https://github.com/pjwendy/Server/commit/a221fb90b) | Bots: a beneficial buff was refused when the target's buffs in every window (long, songs, disc) reached the long window's size: one song on and a long slot free refused every long buff ("Ability failed to cast"). The room is now looked for in the spell's own window, and a refresh needs none. |
+| [2da78a3](https://github.com/pjwendy/Server/commit/2da78a3a3) | Bots: settings for the commanded spell types. |
 
 ## Bots
 
@@ -46,6 +56,11 @@ For every player's bots, not only headless characters'. The commands and behavio
 | [1bf4269](https://github.com/pjwendy/Server/commit/1bf426985) | `Bots:CatchUpDistance` (default 75): an engaged caster bot too far from its owner runs back to it before casting again. |
 | [1818ddb](https://github.com/pjwendy/Server/commit/1818ddb32) | `Bot::NoteSkip`: why a bot's AI last didn't cast (out of range, no mana, ...), sent to its owner's headless session as `Spawn.bot_skip`. No behaviour changes. |
 | [1b5baf5](https://github.com/pjwendy/Server/commit/1b5baf57e) | `Bots:UseHeadlessNavmesh` (default on): bots and pets route on the zone's headless navmesh, where there is one. |
+| [00e606c](https://github.com/pjwendy/Server/commit/00e606c9e) | `Bots:AIReagentMaxPrice` (default 0, no limit): a bot's AI never picks a spell whose expended component is worth more than this (copper), so a gem buff is cast only when commanded. |
+| [c263725](https://github.com/pjwendy/Server/commit/c263725d0) | `^depart` marks its cast commanded before choosing the spell, so a port with a dear component (Alter Plane: Sky) is among its choices. |
+| [fc62a25](https://github.com/pjwendy/Server/commit/fc62a251d) | A bot following its owner out of a fight runs at its owner's speed when that is faster (`Bot::FollowRunspeed`). |
+| [7679343](https://github.com/pjwendy/Server/commit/7679343bc) | An idle bot starts no buff while its owner is on the move. |
+| [d67efc4](https://github.com/pjwendy/Server/commit/d67efc410) | Bots skip a character under a headless `heal_hold` as a heal target (an entity variable the module sets; nothing else sets it). |
 
 ## Pathing and navmeshes
 
@@ -54,7 +69,9 @@ For every player's bots, not only headless characters'. The commands and behavio
 | [2305ddd](https://github.com/pjwendy/Server/commit/2305ddd19) | `PathingHeadless`: navmesh links only headless characters take. |
 | [1e41c1d](https://github.com/pjwendy/Server/commit/1e41c1d08), [af28a57](https://github.com/pjwendy/Server/commit/af28a5758) | A navmesh of their own for headless characters (`maps/nav/headless/`), loaded on first use and only with the module on. |
 | [f9e8487](https://github.com/pjwendy/Server/commit/f9e848701) | A headless character's route searches up to 65,535 nodes. |
-| [2bae915](https://github.com/pjwendy/Server/commit/2bae9140b) | Lava next to never for a headless route. |
+| [2663008](https://github.com/pjwendy/Server/commit/2663008b0), [4482f9c](https://github.com/pjwendy/Server/commit/4482f9c1b), [d402473](https://github.com/pjwendy/Server/commit/d40247311) | Pathfinder calls the module uses: a route that keeps round given spots (mobs that would aggro), the navmesh's nearest point to a swimmer, a floor the navmesh has where the zone's map has none. |
+| [f88dad5](https://github.com/pjwendy/Server/commit/f88dad535), [e85a000](https://github.com/pjwendy/Server/commit/e85a00275), [637622d](https://github.com/pjwendy/Server/commit/637622d1a) | A zone reloads its navmeshes and the module's side files (swims, jumps, ladders, teleports, drawbridges) by itself when they change, checked every 10 seconds; an empty headless navmesh file counts as none. |
+| [2bae915](https://github.com/pjwendy/Server/commit/2bae9140b), [637622d](https://github.com/pjwendy/Server/commit/637622d1a), [338194b](https://github.com/pjwendy/Server/commit/338194b2e), [6750c40](https://github.com/pjwendy/Server/commit/6750c40c8) | Lava on a headless route (and a bot's or pet's on the headless navmesh): first costed 50, then left out, now `HeadlessClients:LavaCost` (100) a unit against 1 for floor, scaled by the zone's lava damage, so it is crossed only where there is no other way. NPCs' routes are unchanged. |
 
 ## Rules
 
@@ -62,6 +79,15 @@ For every player's bots, not only headless characters'. The commands and behavio
 |---|---|
 | [284de39ce](https://github.com/pjwendy/Server/commit/284de39ce) | `HeadlessClients:RecoverCorpses` (default false): the headless `recover_corpses` command, a GM's corpse recovery (moved to a spot, every corpse summoned there and raised 100%) without a GM character. |
 | [da5f211](https://github.com/pjwendy/Server/commit/da5f21179) | `Zone:RespawnMultiplier` (default 1.0): every spawn point's respawn time multiplied, with a 10-second floor. |
+| [64753c6](https://github.com/pjwendy/Server/commit/64753c60d) | `Zone:CoinDropMultiplier` (default 1.0): the coin an NPC's loot table rolls, multiplied. |
+| [338194b](https://github.com/pjwendy/Server/commit/338194b2e), [6750c40](https://github.com/pjwendy/Server/commit/6750c40c8) | `HeadlessClients:LavaCost` (100) and `HeadlessClients:LavaDamage` (default true): see [headless.md, Rules](headless.md#rules). The other `HeadlessClients` rules are the module's own and are listed there too. |
+
+## Other changes outside the module
+
+| Commit | Change |
+|---|---|
+| [53a4f5c](https://github.com/pjwendy/Server/commit/53a4f5cb7) | `Client::StageParcelPlatinum`: platinum moved from the purse into the parcel window, as the client's coin move does, for a headless character's money parcel. |
+| [3abdb60](https://github.com/pjwendy/Server/commit/3abdb601f) | A headless character's corpse is consented to its guild when it is made (`HeadlessClients:ConsentGuildCorpses`). |
 
 ## Build
 
@@ -70,3 +96,4 @@ For every player's bots, not only headless characters'. The commands and behavio
 | [989df15](https://github.com/pjwendy/Server/commit/989df152a) | protobuf, and the `EQEMU_BUILD_HEADLESS` option. |
 | [60bcf53](https://github.com/pjwendy/Server/commit/60bcf5329), [dd8721a](https://github.com/pjwendy/Server/commit/dd8721ad4) | The `win-msvc` preset targets Visual Studio 2026; compile fixes in the UF patch and the zone client. |
 | [ac933bb](https://github.com/pjwendy/Server/commit/ac933bb34), [3d2dbc4](https://github.com/pjwendy/Server/commit/3d2dbc4c0) | Extra debug logging carried over from earlier work on this fork. |
+| [1bf2678](https://github.com/pjwendy/Server/commit/1bf267849) | CI builds the `headless` branch on every push. |

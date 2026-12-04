@@ -98,7 +98,7 @@ The character appears in the zone with `AI` after its name. If the connection is
   the floor, opens doors it has keys for, rides lifts, jumps, swims, walks through zone lines, and
   reports positions the way the client does, so the server's own anti-cheat checks still apply.
 - **State goes out** four times a second: the character (HP, mana, endurance, position, target,
-  buffs, gems, coin, weight, experience, run speed, known disciplines, resists), the zone and its
+  buffs, gems, coin, weight, experience, run speed, known disciplines, resists, water and mount), the zone and its
   exits, every spawn in the zone, the spell book, inventory and bank, the group or raid, and the
   character's EQEmu bots with their gear and buffs. The first frame is a full snapshot; after that
   only what changed. Chat, game messages, deaths, skill-ups, merchant windows, loot and moves arrive
@@ -151,7 +151,8 @@ Restart world (or `#rules reload`) for rule changes to take effect.
 
 A program logs a character in with a **token**. A token belongs to one account and works only for
 that account's characters. Tokens are `hc_` followed by 64 hex characters (32 random bytes). The
-server stores only their SHA-256 and shows each token once, when it's made. Revoke one and any
+server stores only their SHA-256 (in the table `headless_client_tokens`, which world creates when it
+first starts with the module) and shows each token once, when it's made. Revoke one and any
 session using it can't log in again.
 
 Everything is done with `world` CLI commands (run in the server directory, e.g. `./bin/world ...`):
@@ -200,6 +201,8 @@ Category `HeadlessClients`:
 | `Drowning` | `true` | Headless characters run out of air under water and drown, as the client works it out (the client reports drowning itself, with `OP_EnvDamage`, and the server trusts it). |
 | `JumpHeight` | `4.5` | How high a headless character's jump goes, in units above where it jumps from (the RoF2 client's physics, measured: a 4.8 peak). `0`: they don't jump. |
 | `JumpDistance` | `45.0` | How far across a running jump goes, in units, landing level (the RoF2 client's, measured: 55 at run speed). `0`: they don't jump. |
+| `LavaDamage` | `true` | Headless characters standing in lava take its damage as the client works it out: the zone's `lava_damage` less a third of their fire resist, at least `min_lava_damage`, once a second, reported with `OP_EnvDamage` (so GM status, invulnerability and death are the server's own handler's). A character standing still in lava steps out of it, and a route through more lava than half its hit points can take is refused (`too_hot`). Off: lava does them no harm. |
+| `LavaCost` | `100.0` | What a unit of lava costs a headless character's route (and a bot's or pet's on the headless navmesh) against 1 for a unit of floor, scaled by the zone's lava damage over 50. Lava is crossed only where there is no other way. |
 
 Category `Bots` (the fork's own rules):
 
@@ -209,12 +212,18 @@ Category `Bots` (the fork's own rules):
 | `UseHeadlessNavmesh` | `true` | Bots, and players' and bots' pets, find their way on the zone's headless navmesh where it has one, so they follow their owner wherever the owner can walk (see [Moving about](#moving-about-navmeshes-jumps-water-and-boats)). NPCs keep the zone's own. False: the zone's own for all. |
 | `CatchUpDistance` | `75` | An engaged caster bot (cleric, druid, shaman, necromancer, wizard, magician, enchanter) farther than this from its owner starts no new spell and runs back to it first, casting again within half of it; a spell already being cast is finished. Without it a bot that always had something to cast never moved, since a bot stands still to cast. `0`: off. |
 | `UseOwnerReagents` | `false` | A bot's spells need their components, as a player's do, and take them from its owner's inventory (a bot has none of its own). The bot doesn't choose a spell whose components its owner lacks, and an item its spell summons goes to its owner's cursor. Pets follow `Character:PetsUseReagents`. |
+| `AIReagentMaxPrice` | `0` | A bot's AI never picks a spell whose expended component is worth more than this (in copper, the item's price), so a buff that eats a gem (a cleric's Death Pact and its Pearl, a wizard's Manaskin and its Peridot) is cast only when commanded. `0`: no limit. |
 
-Category `Zone` (the fork's own rule, for every character, not only headless ones):
+Category `Zone` (the fork's own rules, for every character, not only headless ones):
 
 | Rule | Default | Meaning |
 |---|---|---|
 | `RespawnMultiplier` | `1.0` | Multiplies every spawn point's respawn time (`0.5`: half the wait), with a floor of 10 seconds. |
+| `CoinDropMultiplier` | `1.0` | Multiplies the coin an NPC's loot table rolls for it (capped at 2,000,000,000 copper). |
+
+Upstream rules the module follows: `Character:DismountWater` (a headless character's mount is left at
+the water's edge, as a client's position update would), `World:FVNoDropFlag` (which no-drop items a
+give or a parcel may carry), `Parcel:*`, `Bots:Enabled`.
 
 ## What a headless character can do
 
@@ -231,16 +240,16 @@ eqmq gives each one a method, and most a MacroQuest slash command too.
 | `surface` | Under water: swim straight up to the surface, for air (a `MoveEvent` when there). |
 | `cast`, `stop_cast`, `memorize`, `scribe` | Cast from a gem, interrupt, memorise a spell, scribe a scroll into the book. |
 | `consider` | `/consider` a spawn: its con colour and faction standing. |
-| `loot` | Loot a corpse (everything the character may take; `peek`: take nothing, see what's on it in `left`; `only`: just these item names). |
+| `loot` | Loot a corpse (everything the character may take; `peek`: take nothing, see what's on it in `left`; `only`: just these item names). Items come off one at a time: worn items first, then bags, then the rest, and last whatever the server would refuse for lore (an item the character already has, or one holding a lore augment it has), since that refusal ends the loot. An `only` list stays a filter once it is used up. |
 | `merchant`, `buy`, `sell` | Open a merchant's window, buy, sell. |
-| `give` | Hand items (a stack's quantity, or all of it) to an NPC beside the character, as the trade window does: the NPC's script takes them (a quest's hand-in of one item or several), and coin with them (platinum, gold, silver, copper, each as the script asks it: a coin the character is short of is made from a bigger one; with not enough, nothing is given). |
+| `give` | Hand items (a stack's quantity, or all of it) to an NPC beside the character, as the trade window does: the NPC's script takes them (a quest's hand-in of one item or several, up to eight), and coin with them (platinum, gold, silver, copper, each as the script asks it: 15 gold is not 1 platinum 5 gold; a coin the character is short of is made from a bigger one, as the client's coin change does; with not enough, nothing is given). The `npc_id` may also be a **guildmate** that is a headless session in the same zone, beside the character and neither of them fighting: the module plays both sides of the trade window, and the server's own trade code checks the items (no-drop as `World:FVNoDropFlag` allows, attuned items never, lore). Coin goes to NPCs only. |
 | `coin` | Move coin between what the character carries and its bank, beside a banker, as the bank window does. |
 | `move_item` | Move items between slots, bags and the bank: equip, unequip, or put something on the cursor to hand to one of the character's bots (`^inventorygive`, or `^pack give`). |
 | `ability` | A combat ability as the client's buttons send it: kick, bash, backstab, the monk strikes, frenzy, intimidation and taunt on the target; sneak, hide and feign death on yourself. |
 | `pet` | Command your pet, as `/pet`: attack your target, back off, follow, guard, taunt, sit, hold and the rest. |
 | `discipline` | Use a discipline the character knows (they're in its state), as the combat abilities window. |
 | `use_item` | Right-click an item: its click effect, a potion or food, or a tome (which teaches its discipline). |
-| `parcel_send`, `parcel_retrieve` | Parcels, as a parcel merchant's parcel tab (open the window first, within reach). Send an item to a character by name, with a note; not attuned items, nor no-drop ones unless `World:FVNoDropFlag` lets players trade them; one parcel per `Parcel:ParcelDeliveryDelay`. Opening a parcel merchant lists the parcels waiting for the character (`MerchantEvent.parcels`); retrieve takes one into the bags. Needs `Parcel:EnableParcelMerchants`. |
+| `parcel_send`, `parcel_retrieve` | Parcels, as a parcel merchant's parcel tab (open the window first, within reach). Send an item to a character by name, with a note; not attuned items, nor no-drop ones unless `World:FVNoDropFlag` lets players trade them; one parcel per `Parcel:ParcelDeliveryDelay`. With `slot` -1 the parcel is **money**: `quantity` platinum, staged from the character's purse as the client's coin move into the parcel window does. Opening a parcel merchant lists the parcels waiting for the character (`MerchantEvent.parcels`); retrieve takes one into the bags. Needs `Parcel:EnableParcelMerchants`. |
 | `corpse_drag` | `/corpse drag` a corpse (yours, or one you're consented to) by spawn id: it follows you as you move, within the server's drag distance; or drop it (`drop`, all with no id). |
 | `augment` | An augment into a socket of an item, out again, swapped or destroyed, as the client's augment window does (`OP_AugmentItem`: the augment is on the cursor first, put there with `move_item`). `item_slot` is a worn or carried item, not a banked one; `aug_index` the socket 0-5; `action` 0 insert, 1 safe remove (the augment's own distiller, `Item.aug_distiller`, in `solvent_slot` unless that is 0), 2 swap, 3 destroy. The server's rules apply (socket type against `Item.aug_type`, worn slots, lore); the answer is chat and the item's new `Item.augs` in the next inventory frame. |
 | `aa_exp`, `buy_aa` | The share of experience going to AA, as the client's slider (0 turns it off, 100 stops levelling); and one rank of an alternate advancement ability bought with a point (`rank_id` is `aa_ranks.id`, the next rank of the ability: the server checks the level, the price and the prerequisites and answers why when it can't be bought). AA experience only accrues from level 51, as in the game. |
@@ -285,6 +294,13 @@ Some of what the module adds to what a client would get:
   again when the set changes, so a fight can be watched and replayed. `Spawn.status` says what holds
   it (1 mezzed, 2 rooted, 4 stunned, 8 feared or fleeing, 16 charmed), so a program knows a mob is
   parked and that a root has broken; `casting_spell_id` what it is casting, so it can be interrupted.
+- **Water and mounts.** `Spawn.status` bit 32 and `Self.in_water` say who is in water (the zone's
+  water map at its position: swimming), and `Self.mounted` whether the character is on a horse or
+  drogmor (the server moves it at the mount's speed).
+- **Whose corpse it is to loot.** An NPC's corpse carries `Spawn.loot`: 1 the character may loot it,
+  2 it is another group's kill (the server would refuse: "you can't loot it right now"), 0 can't tell.
+- **Why a bot didn't cast.** Each of the character's own bots carries `bot_skip` and
+  `bot_skip_spell_type` (see [Bots](#bots)).
 - **What it looks like.** A spawn carries its gender and the materials of what it holds in its
   primary and secondary hands, so a program can draw it.
 - **The group and the raid.** A group member carries its buffs (`GroupMember.buffs`). In a raid,
@@ -332,15 +348,32 @@ Side files next to a navmesh add what a navmesh can't express:
 | `<zone>.ladders.json` | Ladders, in the same form as jumps. |
 | `<zone>.teleports.json` | Spots in the zone that move whoever steps on them to another spot in it, in the same form. |
 | `<zone>.zonelines.json` | Where to walk to use a zone line, by its number, where that isn't the zone point's own place (a zone point a little off the navmesh). |
+| `<zone>.drawbridges.json` | Drawbridges: a link a character crosses only once it has clicked the bridge's door down, in the same form plus the door's id (`{"drawbridges": [{"from": [x,y,z], "to": [x,y,z], "door": id}]}`, one way). The mover clicks the door from the link's start, waits for it to open and crosses at the link's height (a drawbridge isn't in the collision map, so its floor there is what's under it). |
 | `boats.json` | The boats (see below). |
 
 All of them are optional: without them a zone uses its own navmesh. Zones reload their navmeshes and
 side files by themselves when the files change: a zone looks every 10 seconds and reloads once a
 change has stayed the same for one look. Installing a navmesh needs no zone restart.
 
-A route avoids lava (a headless route weighs it at 50, where an NPC's weighs it at 5), keeps round mobs on the way that would
-aggro the character, and searches up to 65,535 navmesh nodes, so long routes across big zones are
-found.
+A route keeps round mobs on the way that would aggro the character, and searches up to 65,535
+navmesh nodes, so long routes across big zones are found.
+
+**Lava** costs a headless route `LavaCost` a unit (100, scaled by the zone's lava damage) against 1
+for floor, so lava is crossed only where there is no other way; a random spot to go to is never in
+lava. With `LavaDamage` on, lava burns a headless character as it would a client (see [Rules](#rules)),
+one standing still in it steps out to the nearest floor that isn't lava, and a route through more lava
+than half its hit points can take is refused with a `too_hot` note.
+
+**Doors.** A walk clicks the doors on its way (a door another headless character clicked a moment ago
+is waited for, not clicked again), pulls the lever of a door another door triggers, and clicks a
+double door's leaf itself (the server opens its partner with it: see [fork-changes.md](fork-changes.md)).
+Animated objects (door open type 100 and up) aren't doors in the way.
+
+**Mounts.** A mounted character walks at its mount's speed; the mover leaves the mount at the
+water's edge, as a client's position update would (`Character:DismountWater`).
+
+The mover moves each character by the time since its last tick, so a busy zone whose timers run late
+doesn't slow everyone in it down.
 
 ### Jumps, water and air
 
@@ -360,7 +393,9 @@ straight through one would board it without meaning to.
 `maps/nav/boats.json` lists them: the zone, the box, the zone it moves you to and where. The mover
 keeps round every box except the one a `zone_to` is for; a `zone_to` to a zone with no zone line
 walks to the middle of the box of the nearest boat to it, and the script does the rest. A walk of
-your own (`move_to`) never enters one when there is a way round.
+your own (`move_to`) never enters one when there is a way round. A boat marked `"ride": false` (its
+landing strands you, or no floor reaches its box) is kept round but never taken, and a zone point at
+(0, 0, 0) beside a boat is the boat's hook in the database, not a zone line to walk to.
 
 ## Bots
 
@@ -390,6 +425,10 @@ players' bots alike:
 - With `Bots:StrategicCombat`, bots spare what the group has mezzed or rooted.
 - With `Bots:UseOwnerReagents`, their spells take components from the owner, as a player's do.
 - An engaged caster bot that has fallen more than `Bots:CatchUpDistance` behind its owner runs back to it before it casts again: a healer stays in reach of its group.
+- A bot following its owner out of a fight runs at its owner's speed when that is faster than its own (a mounted or sped-up owner).
+- With `Bots:AIReagentMaxPrice`, a spell whose component is dear is cast only when commanded; `^depart` counts as commanded, so a port with a dear component (Alter Plane: Sky) is among its choices.
+- A bot's beneficial buff is checked for room in the buff window it goes into (long buffs, songs), not every buff against the long window's size: a target with one song on and a long slot free took no long buffs before.
+- A character's `heal_hold` (see [What a headless character can do](#what-a-headless-character-can-do)) is honoured: bots skip it as a heal target.
 - Why a bot didn't cast: its AI notes each refusal (out of range, no mana, no line of sight, recast, reagents, would pull aggro, incapacitated, held, catching up; a heal's refusal outranks any other's for 3 s), and the headless module sends the last one in the past 3 s with the bot to its owner (`Spawn.bot_skip`, `bot_skip_spell_type`). A raid's post-mortem counts them: "this cleric skipped its heals, out of range".
 
 ## Corpses and resurrection
@@ -454,7 +493,7 @@ only point them at servers whose operators have chosen to allow it.
 | `BAD_TOKEN` | Unknown or revoked token: `headless:token-list`. |
 | `UNKNOWN_CHARACTER` | No such character on the token's account. |
 | `LIMIT` | `MaxTotal` or `MaxPerAccount` reached. |
-| `ALREADY_ONLINE` | The character is logged in already (a client, or another session). |
+| `ALREADY_ONLINE` | The character is logged in already (a client, or another session). A zone-in that failed doesn't leave it so: world lets the character's record go at once. |
 | `ZONE_BLOCKED` | The character is in a zone `AllowedZones` / `BlockedZones` keeps it out of. |
 | `ZONE_UNAVAILABLE` | Its zone couldn't be started (no free dynamic zone, or the zone won't boot). |
 | `SPAWN_FAILED` | The zone couldn't load the character. Its zone log says why. |
@@ -477,6 +516,8 @@ shows each route as it was planned. The `MoveEvent`'s `nav` notes say what the w
 | `straight_walk` | The walk succeeded by walking straight to a zone line the navmesh doesn't reach. |
 | `locked` | A door on the way that this character can't open (no key, another guild's, a lock to pick). `to` is the door. |
 | `door_wont_open` | A door on the way didn't open when clicked (it needs a quest, a trigger or a lever). |
+| `too_deep` | The route holds the head under water longer than this character's air lasts (its own limit, not the navmesh's fault). |
+| `too_hot` | The route wades through more lava than half this character's hit points can take (`LavaDamage`). |
 
 `off_mesh` and `straight_walk` are workarounds for gaps the navmesh should cover: each one reported
 is a place to patch it. A zone line refused with `couldn't reach the zone line` names the failure in
