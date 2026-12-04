@@ -37,6 +37,20 @@ database table, `headless_client_tokens`, is created by world when it starts.
 | [a221fb9](https://github.com/pjwendy/Server/commit/a221fb90b) | Bots: a beneficial buff was refused when the target's buffs in every window (long, songs, disc) reached the long window's size: one song on and a long slot free refused every long buff ("Ability failed to cast"). The room is now looked for in the spell's own window, and a refresh needs none. |
 | [2da78a3](https://github.com/pjwendy/Server/commit/2da78a3a3) | Bots: settings for the commanded spell types. |
 
+## Fixes taken early from upstream's `develop`
+
+Cherry-picked (`-x`) on 4 Dec 2026, ahead of upstream's next merge into `master`; each keeps its upstream author and drops out
+at the next merge:
+
+| Upstream | Fix |
+|---|---|
+| #5138 | Parcels: only the coin actually taken from the purse is staged for a parcel. |
+| #5137 | Merchants: a sale never pays more than the merchant charges for the item. |
+| #5141 | Barter: the welcome message is bounded and not used as a format string. |
+| #5140 | Barter: a buy line's search text is escaped. |
+| #5142 | Guild tribute: the platinum is taken before the favor is granted for a donation. |
+| #5136 | Quest API (Perl): a group's `GetMember` returns only clients. |
+
 ## Bots
 
 For every player's bots, not only headless characters'. The commands and behaviour are described in
