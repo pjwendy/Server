@@ -1358,7 +1358,12 @@ std::string HeadlessClientManager::Execute(const std::string &session_id, Sessio
 			const auto &gv = cmd.give();
 			Mob *npc = entity_list.GetMob(gv.npc_id());
 			const EQ::ItemInstance *inst = me->GetInv().GetItem(gv.slot());
+			const uint32 coin_want[4] = {gv.platinum(), gv.gold(), gv.silver(), gv.copper()};  // platinum first, as the CoinCommand's
+			const bool with_coin = coin_want[0] || coin_want[1] || coin_want[2] || coin_want[3];
 			if (npc && npc->IsClient() && npc != me) {
+				if (with_coin) {
+					return "coin goes in a trade with an NPC only";
+				}
 				return GiveToPlayer(session_id, session, me, npc->CastToClient(), gv.slot(), gv.quantity());
 			}
 			if (!npc || !npc->IsNPC()) {
@@ -1372,6 +1377,36 @@ std::string HeadlessClientManager::Execute(const std::string &session_id, Sessio
 			}
 			if (!inst || !inst->GetItem()) {
 				return fmt::format("nothing in slot {}", gv.slot());
+			}
+			// the coin, worked out before anything is sent: each coin asked from what we carry of it, a coin we're short of broken from the
+			// nearest bigger one first (OP_MoveCoin inventory to inventory, another coin type: the client's change, the server converts), the
+			// rest of the bigger coin kept. Short even so: nothing given, the items stay (a quest's coin missing, the trade is refused anyway)
+			const uint32 coin_types[4] = {COINTYPE_PP, COINTYPE_GP, COINTYPE_SP, COINTYPE_CP};
+			const uint64 coin_worth[4] = {1000, 100, 10, 1};
+			struct CoinBreak { int from; int to; uint64 n; };
+			std::vector<CoinBreak> breaks;
+			if (with_coin) {
+				const auto &pp = me->GetPP();
+				uint64 have[4] = {pp.platinum, pp.gold, pp.silver, pp.copper};
+				for (int j = 0; j < 4; ++j) {
+					uint64 short_of = have[j] >= coin_want[j] ? 0 : coin_want[j] - have[j];
+					for (int k = j - 1; k >= 0 && short_of; --k) {
+						const uint64 spare = have[k] - coin_want[k];  // (k's own coin set aside already: have[k] >= coin_want[k])
+						const uint64 ratio = coin_worth[k] / coin_worth[j];
+						const uint64 n = std::min<uint64>(spare, (short_of + ratio - 1) / ratio);
+						if (!n) {
+							continue;
+						}
+						breaks.push_back({k, j, n});
+						have[k] -= n;
+						have[j] += n * ratio;
+						short_of = n * ratio >= short_of ? 0 : short_of - n * ratio;
+					}
+					if (short_of) {
+						return fmt::format("not the coin for it: {}p {}g {}s {}c asked, we carry {}p {}g {}s {}c", coin_want[0], coin_want[1],
+										   coin_want[2], coin_want[3], pp.platinum, pp.gold, pp.silver, pp.copper);
+					}
+				}
 			}
 			auto rq = new EQApplicationPacket(OP_TradeRequest, sizeof(TradeRequest_Struct));
 			auto *tr = reinterpret_cast<TradeRequest_Struct *>(rq->pBuffer);
@@ -1420,10 +1455,37 @@ std::string HeadlessClientManager::Execute(const std::string &session_id, Sessio
 				t->number_in_stack = 0;
 				stream->Inject(in);
 			}
+			// the coin into the trade's coin slots (OP_MoveCoin inventory 1 to trade 3, a type at a time, as the window does: the handler takes
+			// it from what we carry and the NPC's hand-in sees it, handin_money), the change made first
+			for (const auto &b : breaks) {
+				auto app = new EQApplicationPacket(OP_MoveCoin, sizeof(MoveCoin_Struct));
+				auto *mc = reinterpret_cast<MoveCoin_Struct *>(app->pBuffer);
+				mc->from_slot = 1;
+				mc->to_slot   = 1;
+				mc->cointype1 = coin_types[b.from];
+				mc->cointype2 = coin_types[b.to];
+				mc->amount    = static_cast<int32>(b.n);
+				stream->Inject(app);
+			}
+			for (int k = 0; k < 4; ++k) {
+				if (!coin_want[k]) {
+					continue;
+				}
+				auto app = new EQApplicationPacket(OP_MoveCoin, sizeof(MoveCoin_Struct));
+				auto *mc = reinterpret_cast<MoveCoin_Struct *>(app->pBuffer);
+				mc->from_slot = 1;
+				mc->to_slot   = 3;
+				mc->cointype1 = coin_types[k];
+				mc->cointype2 = coin_types[k];
+				mc->amount    = static_cast<int32>(coin_want[k]);
+				stream->Inject(app);
+			}
 			auto ok = new EQApplicationPacket(OP_TradeAcceptClick, sizeof(TradeAccept_Struct));
 			reinterpret_cast<TradeAccept_Struct *>(ok->pBuffer)->from_mob_id = me->GetID();
 			stream->Inject(ok);
-			LogHeadlessClient("[{}] giving [{}] to [{}]", me->GetCleanName(), inst->GetItem()->Name, npc->GetCleanName());
+			LogHeadlessClient("[{}] giving [{}]{} to [{}]", me->GetCleanName(), inst->GetItem()->Name,
+							  with_coin ? fmt::format(" and {}p {}g {}s {}c", coin_want[0], coin_want[1], coin_want[2], coin_want[3]) : "",
+							  npc->GetCleanName());
 			return "";
 		}
 		case eqheadless::Command::kScribe: {
