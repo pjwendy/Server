@@ -91,6 +91,20 @@ private:
 		uint64 aggro_ms = 0;
 	};
 
+	// what Publish compares of a spawn, the same for every session: worked out once per FACTS_MS for the whole zone (FactsOf) and shared,
+	// not once per character (ten leaders in one zone walked every mob ten times a publish)
+	struct SpawnFacts {
+		const Mob *mob = nullptr; // (only compared, never followed: an entity id given again to a new mob is looked at afresh)
+		uint32 epoch = 0;
+		float  x = 0, y = 0, z = 0, heading = 0;
+		uint32 hp_pct = 0, level = 0, mana_pct = 0, casting = 0, status = 0, target_id = 0;
+	};
+	std::unordered_map<uint32, SpawnFacts> m_facts;
+	uint32                                 m_facts_epoch = 0;
+	uint64                                 m_facts_ms    = 0;
+	uint64                                 m_facts_swept_ms = 0;
+	const SpawnFacts &FactsOf(uint32 id, Mob *mob, uint64 now);
+
 	struct Session {
 		NullStream                              *stream = nullptr; // owned by its Client
 		std::unique_ptr<EQ::Timer>               publish_timer;

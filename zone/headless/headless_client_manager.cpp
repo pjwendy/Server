@@ -73,6 +73,7 @@ namespace {
 	constexpr uint64 BOTS_EVERY_MS       = 1000;
 	constexpr uint64 ITEMS_HOT_MS        = 3000; // after a command that can move items, every publish rebuilds them for this long
 	constexpr uint64 AGGRO_EVERY_MS      = 5000; // a spawn's aggro (its faction toward us) is looked up again this often
+	constexpr uint64 FACTS_MS            = 125;  // a spawn's shared facts (FactsOf) are this fresh at worst: half a publish
 
 	uint64 NowMs()
 	{
@@ -142,12 +143,33 @@ namespace {
 		}
 	}
 
+	// a chat command that can move items: a GM command (#), or a bot command that gives, takes or uses an item (^inventorygive and
+	// ^inventoryremove with their short forms, ^pack, ^bank, ^itemuse, ^clickitem). Every other chat line (the bots' ^cast, ^hold, ^attack,
+	// ^pull, said many times a minute) leaves the inventory alone: as one, every bot order kept a leader rebuilding it each publish
+	bool ChatMovesItems(const std::string &text)
+	{
+		if (text.empty()) {
+			return false;
+		}
+		if (text[0] == '#') {
+			return true;
+		}
+		if (text[0] != '^') {
+			return false;
+		}
+		std::string word = Strings::ToLower(text.substr(1, text.find(' ') == std::string::npos ? std::string::npos : text.find(' ') - 1));
+		return word.rfind("inventory", 0) == 0 || word == "ig" || word == "ir" || word == "pack" || word == "bank" || word == "itemuse" ||
+			   word == "clickitem";
+	}
+
 	// commands that can move items or coin (directly, or through a bot command in chat): after one, items are rebuilt each publish
 	// for ITEMS_HOT_MS. The rest (moving, fighting, casting, targets) leave them to the packets and the timer
 	bool CommandMovesItems(const eqheadless::Command &cmd)
 	{
 		switch (cmd.action_case()) {
-			case eqheadless::Command::kChat: case eqheadless::Command::kLoot: case eqheadless::Command::kMerchant:
+			case eqheadless::Command::kChat:
+				return ChatMovesItems(cmd.chat().text());
+			case eqheadless::Command::kLoot: case eqheadless::Command::kMerchant:
 			case eqheadless::Command::kBuy: case eqheadless::Command::kSell: case eqheadless::Command::kMoveItem:
 			case eqheadless::Command::kScribe: case eqheadless::Command::kUseItem: case eqheadless::Command::kParcelSend:
 			case eqheadless::Command::kParcelRetrieve: case eqheadless::Command::kGive: case eqheadless::Command::kClickObject:
@@ -2690,6 +2712,41 @@ static uint32 LootOf(Mob *mob, Client *me)
 	return mob->CastToCorpse()->CanPlayerLoot(me->CharacterID()) ? 1u : 2u;
 }
 
+const HeadlessClientManager::SpawnFacts &HeadlessClientManager::FactsOf(uint32 id, Mob *mob, uint64 now)
+{
+	if (now >= m_facts_ms + FACTS_MS) {
+		++m_facts_epoch;
+		m_facts_ms = now;
+		if (now >= m_facts_swept_ms + 10000) { // (spawns gone: those not looked at for a while)
+			m_facts_swept_ms = now;
+			for (auto it = m_facts.begin(); it != m_facts.end();) {
+				it = m_facts_epoch - it->second.epoch > 40 ? m_facts.erase(it) : std::next(it);
+			}
+		}
+	}
+	SpawnFacts &f = m_facts[id];
+	if (f.epoch == m_facts_epoch && f.mob == mob) {
+		return f;
+	}
+	// its water needn't be looked up again where it hasn't moved (the water map's walk is not cheap)
+	const bool still = f.mob == mob && f.epoch != 0 && std::fabs(f.x - mob->GetX()) < MOVE_EPSILON &&
+		std::fabs(f.y - mob->GetY()) < MOVE_EPSILON && std::fabs(f.z - mob->GetZ()) < MOVE_EPSILON;
+	const int water = still ? ((f.status & 32u) ? 1 : 0) : -1;
+	f.mob       = mob;
+	f.epoch     = m_facts_epoch;
+	f.x         = mob->GetX();
+	f.y         = mob->GetY();
+	f.z         = mob->GetZ();
+	f.heading   = mob->GetHeading();
+	f.hp_pct    = static_cast<uint32>(std::lround(std::max(0.0f, mob->GetHPRatio())));
+	f.level     = mob->GetLevel();
+	f.mana_pct  = mob->GetMaxMana() > 0 ? static_cast<uint32>(std::lround(mob->GetManaRatio())) : 0;
+	f.casting   = mob->IsCasting() ? mob->CastingSpellID() : 0;
+	f.status    = SpawnStatusOf(mob, water);
+	f.target_id = mob->GetTarget() ? mob->GetTarget()->GetID() : 0;
+	return f;
+}
+
 Mob *HeadlessClientManager::RaidBot(Session &session, const char *name)
 {
 	auto known = session.raid_bot_ids.find(name);
@@ -3103,26 +3160,19 @@ void HeadlessClientManager::Publish(const std::string &session_id, bool snapshot
 			return;
 		}
 
+		const SpawnFacts &f = FactsOf(id, mob, now);
 		auto seen = session.seen.find(id);
 		const bool is_new = seen == session.seen.end();
-		// where it was when we last looked: its water needn't be looked up again
-		const bool still  = !is_new && std::fabs(seen->second.x - mob->GetX()) < MOVE_EPSILON &&
-			std::fabs(seen->second.y - mob->GetY()) < MOVE_EPSILON && std::fabs(seen->second.z - mob->GetZ()) < MOVE_EPSILON;
-		const uint32 hp_pct   = static_cast<uint32>(std::lround(std::max(0.0f, mob->GetHPRatio())));
-		const uint32 mana_pct = mob->GetMaxMana() > 0 ? static_cast<uint32>(std::lround(mob->GetManaRatio())) : 0;
-		const uint32 casting  = mob->IsCasting() ? mob->CastingSpellID() : 0;
-		const uint32 status   = SpawnStatusOf(mob, still ? ((seen->second.status & 32u) ? 1 : 0) : -1);
 		const uint64 buff_sig = BuffSigOf(mob, me);
 		const uint32 bot_skip = BotSkipOf(mob, me);
 		const uint32 loot     = LootOf(mob, me);
 		if (!is_new) {
 			SeenSpawn &s = seen->second;
 			s.gen = gen;
-			if (still && s.heading == mob->GetHeading() &&
-				s.hp_pct == hp_pct && s.level == mob->GetLevel() && s.name == mob->GetCleanName() &&
-				s.target_id == (mob->GetTarget() ? mob->GetTarget()->GetID() : 0) && s.mana_pct == mana_pct &&
-				s.casting_spell_id == casting && s.status == status && s.buff_sig == buff_sig && s.bot_skip == bot_skip &&
-				s.loot == loot) {
+			if (std::fabs(s.x - f.x) < MOVE_EPSILON && std::fabs(s.y - f.y) < MOVE_EPSILON && std::fabs(s.z - f.z) < MOVE_EPSILON &&
+				s.heading == f.heading && s.hp_pct == f.hp_pct && s.level == f.level && s.target_id == f.target_id &&
+				s.mana_pct == f.mana_pct && s.casting_spell_id == f.casting && s.status == f.status && s.buff_sig == buff_sig &&
+				s.bot_skip == bot_skip && s.loot == loot && s.name == mob->GetCleanName()) {
 				return;
 			}
 		}
@@ -3133,10 +3183,10 @@ void HeadlessClientManager::Publish(const std::string &session_id, bool snapshot
 			aggro    = AggroOf(mob, me);
 			aggro_ms = now;
 		}
-		FillSpawn(snapshot ? frame.mutable_snapshot()->add_spawns() : frame.mutable_delta()->add_spawns_changed(), mob, me, status, aggro);
+		FillSpawn(snapshot ? frame.mutable_snapshot()->add_spawns() : frame.mutable_delta()->add_spawns_changed(), mob, me, f.status, aggro);
 		session.seen[id] = SeenSpawn{
-			mob->GetX(), mob->GetY(), mob->GetZ(), mob->GetHeading(), hp_pct, mob->GetLevel(), mob->GetCleanName(),
-			mob->GetTarget() ? mob->GetTarget()->GetID() : 0u, mana_pct, casting, status, buff_sig, bot_skip, loot, gen, aggro, aggro_ms
+			f.x, f.y, f.z, f.heading, f.hp_pct, f.level, mob->GetCleanName(), f.target_id, f.mana_pct, f.casting, f.status, buff_sig,
+			bot_skip, loot, gen, aggro, aggro_ms
 		};
 		changed = true;
 	};

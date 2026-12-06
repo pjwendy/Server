@@ -103,7 +103,9 @@ The character appears in the zone with `AI` after its name. If the connection is
   character's EQEmu bots with their gear and buffs. The first frame is a full snapshot; after that
   only what changed. The inventory, bank, spell book and weight are looked at again only when they may
   have changed (an item or coin packet the server sent the character, a command that moves items, or
-  every 2 seconds); the bots' gear and buffs at least every second. Chat, game messages, deaths, skill-ups, merchant windows, loot and moves arrive
+  every 2 seconds; of the bot commands only those that give, take or use items count); the bots' gear and buffs at least every
+  second. What every character compares of a spawn (position, health, target, casting, status) is worked out once per eighth of a
+  second for the whole zone and shared. Chat, game messages, deaths, skill-ups, merchant windows, loot and moves arrive
   as events.
 
 ## Building
