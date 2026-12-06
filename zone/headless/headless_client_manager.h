@@ -86,6 +86,9 @@ private:
 		uint64 buff_sig = 0; // which spells are on it (and about when they end)
 		uint32 bot_skip = 0; // our bot's Bot::RecentSkip (reason | spell type << 8)
 		uint32 loot = 0;     // an NPC corpse: 1 ours to loot, 2 another's kill (LootOf)
+		uint32 gen = 0;      // the publish that last saw it in the zone (Session.publish_gen): one not seen in this one is gone
+		int32  aggro = -1;   // AggroOf, kept for AGGRO_EVERY_MS (the faction lookup is the dearest part of a spawn)
+		uint64 aggro_ms = 0;
 	};
 
 	struct Session {
@@ -124,6 +127,16 @@ private:
 		std::string                              last_book;      // serialized SpellBook last sent
 		std::string                              last_inventory; // serialized Inventory last sent
 		std::string                              last_bots;      // serialized OwnedBots last sent
+		// the inventory, spellbook, weight and bots' gear are rebuilt only when they may have changed: an item or coin packet the server
+		// sent us, a command that can move items (for ITEMS_HOT_MS), or ITEMS_EVERY_MS / BOTS_EVERY_MS since the last time. Rebuilt every
+		// publish they were a third of a busy zone's time (eq2 Feerrott, 6 Dec: 9861 of 16491 samples in Publish)
+		bool                                     items_dirty = true;
+		uint64                                   items_hot_until_ms = 0;
+		uint64                                   items_next_ms = 0;
+		uint64                                   bots_next_ms  = 0;
+		int32                                    weight = 0;     // CalcCurrentWeight / 10, as of the last rebuild
+		uint32                                   publish_gen = 0;
+		std::unordered_map<std::string, uint16>  raid_bot_ids;  // a raid's bots by name (their entity id), for GetBotByBotName's walk
 		// held (HeadlessClients:HoldSeconds): the SDK is gone for now; the character, its bots and pets and every NPC in a
 		// fight with them are frozen (Freeze), looked at again every HOLD_TICK_MS for anything that joins
 		bool                                     held = false;
@@ -152,7 +165,10 @@ private:
 	void SendResult(const std::string &session_id, uint32 command_id, const std::string &error);
 
 	void Publish(const std::string &session_id, bool snapshot);
-	void FillSpawn(eqheadless::Spawn *out, Mob *mob, Client *me = nullptr);
+	// status (SpawnStatusOf) and aggro (AggroOf: -1 for none) as Publish worked them out, cached
+	void FillSpawn(eqheadless::Spawn *out, Mob *mob, Client *me, uint32 status, int32 aggro);
+	// a raid's bot by name: by its entity id once found (EntityList::GetBotByBotName walks every bot in the zone)
+	Mob *RaidBot(Session &session, const char *name);
 	void SendFrame(const std::string &session_id, const eqheadless::ServerFrame &frame);
 	void SendSpawned(const std::string &session_id, uint32 spawn_id, const std::string &error);
 	void SendZoneEvent(const std::string &session_id, int status, uint32 zone_id, const std::string &detail);

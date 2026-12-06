@@ -101,7 +101,9 @@ The character appears in the zone with `AI` after its name. If the connection is
   buffs, gems, coin, weight, experience, run speed, known disciplines, resists, water and mount), the zone and its
   exits, every spawn in the zone, the spell book, inventory and bank, the group or raid, and the
   character's EQEmu bots with their gear and buffs. The first frame is a full snapshot; after that
-  only what changed. Chat, game messages, deaths, skill-ups, merchant windows, loot and moves arrive
+  only what changed. The inventory, bank, spell book and weight are looked at again only when they may
+  have changed (an item or coin packet the server sent the character, a command that moves items, or
+  every 2 seconds); the bots' gear and buffs at least every second. Chat, game messages, deaths, skill-ups, merchant windows, loot and moves arrive
   as events.
 
 ## Building

@@ -68,6 +68,11 @@ namespace {
 	constexpr uint32 MEMORIZE_MS         = 3000;
 	constexpr uint32 LOOT_ITEM_MS        = 50;   // between a corpse's items (a corpse allows one per 10ms)
 	constexpr float  REZ_NEAR            = 100.0f; // a rez is taken when its corpse is this near us (it puts us there)
+	// the inventory, spellbook and weight, and the bots' gear and buffs, rebuilt at least this often (Session.items_dirty says when sooner)
+	constexpr uint64 ITEMS_EVERY_MS      = 2000;
+	constexpr uint64 BOTS_EVERY_MS       = 1000;
+	constexpr uint64 ITEMS_HOT_MS        = 3000; // after a command that can move items, every publish rebuilds them for this long
+	constexpr uint64 AGGRO_EVERY_MS      = 5000; // a spawn's aggro (its faction toward us) is looked up again this often
 
 	uint64 NowMs()
 	{
@@ -110,13 +115,73 @@ namespace {
 		return zone && zone->HasWaterMap() && zone->watermap->InWater(glm::vec3(mob->GetPosition()));
 	}
 
-	uint32 SpawnStatusOf(Mob *mob)
+	// in_water: -1 to look it up, else what the caller knows (it hasn't moved since it last looked: the water map's walk is not cheap)
+	uint32 SpawnStatusOf(Mob *mob, int in_water = -1)
 	{
 		if (mob->IsCorpse()) {
 			return 0;
 		}
+		const bool water = in_water < 0 ? InWater(mob) : in_water != 0;
 		return (mob->IsMezzed() ? 1u : 0u) | (mob->IsRooted() ? 2u : 0u) | (mob->IsStunned() ? 4u : 0u) | (mob->IsFeared() ? 8u : 0u) |
-			   (mob->IsCharmed() ? 16u : 0u) | (InWater(mob) ? 32u : 0u);
+			   (mob->IsCharmed() ? 16u : 0u) | (water ? 32u : 0u);
+	}
+
+	// the server packets that change what the character carries, its coin or its spellbook (and the bots' gear, given or taken back
+	// through the cursor): the next publish rebuilds the inventory
+	bool ChangesItems(EmuOpcode op)
+	{
+		switch (op) {
+			case OP_ItemPacket: case OP_CharInventory: case OP_MoveItem: case OP_MoveMultipleItems: case OP_DeleteItem:
+			case OP_DeleteCharge: case OP_MoneyUpdate: case OP_MoneyOnCorpse: case OP_MoveCoin: case OP_TradeCoins:
+			case OP_FinishTrade: case OP_ShopPlayerBuy: case OP_ShopPlayerSell: case OP_ShopDelItem: case OP_LootItem:
+			case OP_TradeSkillCombine: case OP_ItemVerifyReply: case OP_PickPocket: case OP_TributeItem: case OP_MemorizeSpell:
+			case OP_DeleteSpell:
+				return true;
+			default:
+				return false;
+		}
+	}
+
+	// commands that can move items or coin (directly, or through a bot command in chat): after one, items are rebuilt each publish
+	// for ITEMS_HOT_MS. The rest (moving, fighting, casting, targets) leave them to the packets and the timer
+	bool CommandMovesItems(const eqheadless::Command &cmd)
+	{
+		switch (cmd.action_case()) {
+			case eqheadless::Command::kChat: case eqheadless::Command::kLoot: case eqheadless::Command::kMerchant:
+			case eqheadless::Command::kBuy: case eqheadless::Command::kSell: case eqheadless::Command::kMoveItem:
+			case eqheadless::Command::kScribe: case eqheadless::Command::kUseItem: case eqheadless::Command::kParcelSend:
+			case eqheadless::Command::kParcelRetrieve: case eqheadless::Command::kGive: case eqheadless::Command::kClickObject:
+			case eqheadless::Command::kCloseObject: case eqheadless::Command::kCombine: case eqheadless::Command::kCoin:
+			case eqheadless::Command::kAugment: case eqheadless::Command::kCorpseDrag: case eqheadless::Command::kRecoverCorpses:
+				return true;
+			default:
+				return false;
+		}
+	}
+
+	// what an NPC does about me, by the rules of Mob::CheckWillAggro (its faction toward the character, the level rules), without the
+	// parts that change at once (our invisibility, line of sight, the quarter chance of a threatening look): the character works those
+	// out. Scowls 1, threatening 2, aggro whatever its con 4; -1 when it's not one that aggroes (no aggro range, a pet, no character)
+	int32 AggroOf(Mob *mob, Client *me)
+	{
+		if (!me || !mob->IsNPC() || mob->GetOwner() || mob->GetAggroRange() <= 0.0f) {
+			return -1;
+		}
+		int32 aggro = 0;
+		const FACTION_VALUE faction = me->GetReverseFactionCon(mob);
+		if (faction == FACTION_SCOWLS) {
+			aggro |= 1;
+		}
+		else if (faction == FACTION_THREATENINGLY) {
+			aggro |= 2;
+		}
+		const bool grey_aggro = mob->AlwaysAggro() ||
+			(RuleB(Aggro, UseLevelAggro) ? (mob->GetLevel() >= RuleI(Aggro, MinAggroLevel) || mob->GetBodyType() == BodyType::Undead)
+			                             : ((RuleB(Aggro, UndeadAlwaysAggro) && mob->GetBodyType() == BodyType::Undead) || mob->GetINT() <= RuleI(Aggro, IntAggroThreshold)));
+		if (grey_aggro) {
+			aggro |= 4;
+		}
+		return aggro;
 	}
 
 	// the spells on an NPC that is fighting (or has the character on its hate list): what a fight is doing to it
@@ -532,6 +597,9 @@ void HeadlessClientManager::HandleCommand(ServerPacket *pack)
 		return;
 	}
 
+	if (CommandMovesItems(cmd)) {
+		it->second.items_hot_until_ms = NowMs() + ITEMS_HOT_MS;
+	}
 	SendResult(session_id, cmd.id(), Execute(session_id, it->second, me, cmd));
 }
 
@@ -1821,6 +1889,10 @@ void HeadlessClientManager::OnOutgoing(const std::string &session_id, const EQAp
 		return;
 	}
 
+	if (ChangesItems(app->GetOpcode())) {
+		it->second.items_dirty = true;
+	}
+
 	eqheadless::ServerFrame frame;
 
 	switch (app->GetOpcode()) {
@@ -2618,7 +2690,24 @@ static uint32 LootOf(Mob *mob, Client *me)
 	return mob->CastToCorpse()->CanPlayerLoot(me->CharacterID()) ? 1u : 2u;
 }
 
-void HeadlessClientManager::FillSpawn(eqheadless::Spawn *out, Mob *mob, Client *me)
+Mob *HeadlessClientManager::RaidBot(Session &session, const char *name)
+{
+	auto known = session.raid_bot_ids.find(name);
+	if (known != session.raid_bot_ids.end()) {
+		Mob *mob = entity_list.GetMob(known->second);
+		if (mob && mob->IsBot() && Strings::EqualFold(mob->GetName(), name)) { // (as GetBotByBotName matches)
+			return mob;
+		}
+		session.raid_bot_ids.erase(known); // (gone, or its id is someone else's now)
+	}
+	Bot *bot = entity_list.GetBotByBotName(name);
+	if (bot) {
+		session.raid_bot_ids[name] = bot->GetID();
+	}
+	return bot;
+}
+
+void HeadlessClientManager::FillSpawn(eqheadless::Spawn *out, Mob *mob, Client *me, uint32 status, int32 aggro)
 {
 	out->set_id(mob->GetID());
 	out->set_name(mob->GetCleanName());
@@ -2644,33 +2733,18 @@ void HeadlessClientManager::FillSpawn(eqheadless::Spawn *out, Mob *mob, Client *
 	out->set_target_id(mob->GetTarget() ? mob->GetTarget()->GetID() : 0);
 	out->set_mana_pct(mob->GetMaxMana() > 0 ? static_cast<uint32>(std::lround(mob->GetManaRatio())) : 0);
 	out->set_casting_spell_id(mob->IsCasting() ? mob->CastingSpellID() : 0);
-	out->set_status(SpawnStatusOf(mob));
+	out->set_status(status);
 	if (const uint32 skip = BotSkipOf(mob, me)) {
 		out->set_bot_skip(skip & 0xFF);
 		out->set_bot_skip_spell_type(skip >> 8);
 	}
 	out->set_loot(LootOf(mob, me));
 
-	// what it does about us, by the rules of Mob::CheckWillAggro (its faction toward the character, the level rules), without the parts that change at once
-	// (our invisibility, line of sight, the quarter chance of a threatening look): the character works those out
-	if (me && mob->IsNPC() && !mob->GetOwner() && mob->GetAggroRange() > 0.0f) {
+	// what it does about us (AggroOf)
+	if (aggro >= 0) {
 		out->set_aggro_range(mob->GetAggroRange());
 		out->set_assist_range(mob->GetAssistRange());
-		uint32 aggro = 0;
-		const FACTION_VALUE faction = me->GetReverseFactionCon(mob);
-		if (faction == FACTION_SCOWLS) {
-			aggro |= 1;
-		}
-		else if (faction == FACTION_THREATENINGLY) {
-			aggro |= 2;
-		}
-		const bool grey_aggro = mob->AlwaysAggro() ||
-			(RuleB(Aggro, UseLevelAggro) ? (mob->GetLevel() >= RuleI(Aggro, MinAggroLevel) || mob->GetBodyType() == BodyType::Undead)
-			                             : ((RuleB(Aggro, UndeadAlwaysAggro) && mob->GetBodyType() == BodyType::Undead) || mob->GetINT() <= RuleI(Aggro, IntAggroThreshold)));
-		if (grey_aggro) {
-			aggro |= 4;
-		}
-		out->set_aggro(aggro);
+		out->set_aggro(static_cast<uint32>(aggro));
 	}
 	else if (mob->IsNPC() && !mob->GetOwner()) {
 		out->set_assist_range(mob->GetAssistRange());
@@ -2816,7 +2890,13 @@ void HeadlessClientManager::Publish(const std::string &session_id, bool snapshot
 			self->add_disciplines(disc);
 		}
 	}
-	self->set_weight(me->CalcCurrentWeight() / 10);
+	// (the weight walks the whole inventory: worked out with it, below, when it may have changed)
+	const bool items_due = snapshot || session.items_dirty || now < session.items_hot_until_ms || now >= session.items_next_ms;
+	const bool bots_due  = items_due || now >= session.bots_next_ms;
+	if (items_due) {
+		session.weight = me->CalcCurrentWeight() / 10;
+	}
+	self->set_weight(session.weight);
 	self->set_capacity(me->GetSTR());
 	self->set_platinum(me->GetPP().platinum);
 	self->set_gold(me->GetPP().gold);
@@ -2857,7 +2937,7 @@ void HeadlessClientManager::Publish(const std::string &session_id, bool snapshot
 				continue;
 			}
 			auto *r   = self->add_raid();
-			Mob  *mob = rm.member ? static_cast<Mob *>(rm.member) : (rm.is_bot ? static_cast<Mob *>(entity_list.GetBotByBotName(rm.member_name)) : nullptr);
+			Mob  *mob = rm.member ? static_cast<Mob *>(rm.member) : (rm.is_bot ? RaidBot(session, rm.member_name) : nullptr);
 			r->set_name(rm.member_name);
 			r->set_spawn_id(mob ? mob->GetID() : 0);
 			r->set_group(rm.group_number < MAX_RAID_GROUPS ? rm.group_number : RAID_GROUPLESS);
@@ -2890,125 +2970,132 @@ void HeadlessClientManager::Publish(const std::string &session_id, bool snapshot
 		session.seen.clear();
 	}
 
-	// spawns: everything in the zone except ourselves
-	std::unordered_set<uint32> present;
 	bool changed = snapshot;
 
-	// spellbook and inventory change rarely: send them only when they do
-	eqheadless::SpellBook book;
-	for (int i = 0; i < EQ::spells::SPELLBOOK_SIZE; ++i) {
-		const uint32 id = me->GetSpellIDByBookSlot(i);
-		if (!IsValidSpell(id)) {
-			continue;
+	// spellbook and inventory change rarely: built when they may have changed (items_due), sent only when they did
+	if (items_due) {
+		session.items_dirty   = false;
+		session.items_next_ms = now + ITEMS_EVERY_MS;
+		eqheadless::SpellBook book;
+		for (int i = 0; i < EQ::spells::SPELLBOOK_SIZE; ++i) {
+			const uint32 id = me->GetSpellIDByBookSlot(i);
+			if (!IsValidSpell(id)) {
+				continue;
+			}
+			auto *spell = book.add_spells();
+			spell->set_spell_id(id);
+			spell->set_slot(i);
+			spell->set_name(SpellName(id));
+			spell->set_level(IsPlayerClass(me->GetClass()) ? spells[id].classes[me->GetClass() - 1] : 0);
 		}
-		auto *spell = book.add_spells();
-		spell->set_spell_id(id);
-		spell->set_slot(i);
-		spell->set_name(SpellName(id));
-		spell->set_level(IsPlayerClass(me->GetClass()) ? spells[id].classes[me->GetClass() - 1] : 0);
+		std::string book_bytes;
+		book.SerializeToString(&book_bytes);
+		if (snapshot || book_bytes != session.last_book) {
+			(snapshot ? frame.mutable_snapshot()->mutable_book() : frame.mutable_delta()->mutable_book())->Swap(&book);
+			session.last_book = std::move(book_bytes);
+			changed = true;
+		}
+
+		eqheadless::Inventory inventory;
+		auto add_item = [&inventory, me](int16 slot, const EQ::ItemInstance *inst) {
+			auto *item = inventory.add_items();
+			FillItem(item, inst, me);
+			item->set_slot(slot);
+			item->set_charges(inst->GetCharges());
+		};
+		auto add_with_bag = [&](int16 slot) {
+			const EQ::ItemInstance *inst = me->GetInv().GetItem(slot);
+			if (!inst || !inst->GetItem()) {
+				return;
+			}
+			add_item(slot, inst);
+			if (inst->IsClassBag()) {
+				for (uint8 sub = 0; sub < EQ::invbag::SLOT_COUNT; ++sub) {
+					const EQ::ItemInstance *in_bag = inst->GetItem(sub);
+					if (in_bag && in_bag->GetItem()) {
+						add_item(EQ::InventoryProfile::CalcSlotId(slot, sub), in_bag);
+					}
+				}
+			}
+		};
+		for (int16 slot = EQ::invslot::POSSESSIONS_BEGIN; slot <= EQ::invslot::POSSESSIONS_END; ++slot) {
+			add_with_bag(slot);
+		}
+		for (int16 slot = EQ::invslot::BANK_BEGIN; slot <= EQ::invslot::BANK_END; ++slot) {
+			add_with_bag(slot);
+		}
+		std::string inventory_bytes;
+		inventory.SerializeToString(&inventory_bytes);
+		if (snapshot || inventory_bytes != session.last_inventory) {
+			(snapshot ? frame.mutable_snapshot()->mutable_inventory() : frame.mutable_delta()->mutable_inventory())->Swap(&inventory);
+			session.last_inventory = std::move(inventory_bytes);
+			changed = true;
 	}
-	std::string book_bytes;
-	book.SerializeToString(&book_bytes);
-	if (snapshot || book_bytes != session.last_book) {
-		(snapshot ? frame.mutable_snapshot()->mutable_book() : frame.mutable_delta()->mutable_book())->Swap(&book);
-		session.last_book = std::move(book_bytes);
-		changed = true;
 	}
 
-	eqheadless::Inventory inventory;
-	auto add_item = [&inventory, me](int16 slot, const EQ::ItemInstance *inst) {
-		auto *item = inventory.add_items();
-		FillItem(item, inst, me);
-		item->set_slot(slot);
-		item->set_charges(inst->GetCharges());
-	};
-	auto add_with_bag = [&](int16 slot) {
-		const EQ::ItemInstance *inst = me->GetInv().GetItem(slot);
-		if (!inst || !inst->GetItem()) {
-			return;
-		}
-		add_item(slot, inst);
-		if (inst->IsClassBag()) {
-			for (uint8 sub = 0; sub < EQ::invbag::SLOT_COUNT; ++sub) {
-				const EQ::ItemInstance *in_bag = inst->GetItem(sub);
-				if (in_bag && in_bag->GetItem()) {
-					add_item(EQ::InventoryProfile::CalcSlotId(slot, sub), in_bag);
+	// our bots' equipment, for the leader to gear them, and their buffs and resists
+	if (bots_due) {
+		session.bots_next_ms = now + BOTS_EVERY_MS;
+		eqheadless::OwnedBots owned;
+		for (auto &[bid, mob] : entity_list.GetMobList()) {
+			if (!mob || !mob->IsBot() || mob->CastToBot()->GetBotOwner() != me) {
+				continue;
+			}
+			Bot  *b  = mob->CastToBot();
+			auto *bg = owned.add_bots();
+			bg->set_spawn_id(b->GetID());
+			bg->set_name(b->GetCleanName());
+			bg->set_class_id(b->GetClass());
+			bg->set_race_id(b->GetBaseRace());
+			bg->set_level(b->GetLevel());
+			bg->set_race_bit(GetPlayerRaceBit(b->GetBaseRace()));
+			auto *brs = bg->mutable_resists();
+			brs->set_magic(b->GetMR());
+			brs->set_cold(b->GetCR());
+			brs->set_fire(b->GetFR());
+			brs->set_poison(b->GetPR());
+			brs->set_disease(b->GetDR());
+			auto *bgr = bg->mutable_gear_resists();
+			const StatBonuses *bsb = b->GetSpellBonusesPtr();
+			bgr->set_magic(b->GetMR() - bsb->MR);
+			bgr->set_cold(b->GetCR() - bsb->CR);
+			bgr->set_fire(b->GetFR() - bsb->FR);
+			bgr->set_poison(b->GetPR() - bsb->PR);
+			bgr->set_disease(b->GetDR() - bsb->DR);
+			if (Buffs_Struct *bb = b->GetBuffs()) {
+				for (int i = 0; i < b->GetMaxTotalSlots(); ++i) {
+					if (!IsValidSpell(bb[i].spellid)) {
+						continue;
+					}
+					auto *buff = bg->add_buffs();
+					buff->set_spell_id(bb[i].spellid);
+					buff->set_name(SpellName(bb[i].spellid));
+					buff->set_ticks(bb[i].ticsremaining);
+					buff->set_slot(i);
+				}
+			}
+			for (int16 slot = EQ::invslot::EQUIPMENT_BEGIN; slot <= EQ::invslot::EQUIPMENT_END; ++slot) {
+				const EQ::ItemInstance *inst = b->GetBotItem(slot);
+				if (inst && inst->GetItem()) {
+					auto *it = bg->add_equipment();
+					FillItem(it, inst, b);
+					it->set_slot(slot);
+					it->set_charges(inst->GetCharges());
 				}
 			}
 		}
-	};
-	for (int16 slot = EQ::invslot::POSSESSIONS_BEGIN; slot <= EQ::invslot::POSSESSIONS_END; ++slot) {
-		add_with_bag(slot);
-	}
-	for (int16 slot = EQ::invslot::BANK_BEGIN; slot <= EQ::invslot::BANK_END; ++slot) {
-		add_with_bag(slot);
-	}
-	// our bots' equipment, for the leader to gear them
-	eqheadless::OwnedBots owned;
-	for (auto &[bid, mob] : entity_list.GetMobList()) {
-		if (!mob || !mob->IsBot() || mob->CastToBot()->GetBotOwner() != me) {
-			continue;
+		std::string bots_bytes;
+		owned.SerializeToString(&bots_bytes);
+		if (snapshot || bots_bytes != session.last_bots) {
+			(snapshot ? frame.mutable_snapshot()->mutable_bots() : frame.mutable_delta()->mutable_bots())->Swap(&owned);
+			session.last_bots = std::move(bots_bytes);
+			changed = true;
 		}
-		Bot  *b  = mob->CastToBot();
-		auto *bg = owned.add_bots();
-		bg->set_spawn_id(b->GetID());
-		bg->set_name(b->GetCleanName());
-		bg->set_class_id(b->GetClass());
-		bg->set_race_id(b->GetBaseRace());
-		bg->set_level(b->GetLevel());
-		bg->set_race_bit(GetPlayerRaceBit(b->GetBaseRace()));
-		auto *brs = bg->mutable_resists();
-		brs->set_magic(b->GetMR());
-		brs->set_cold(b->GetCR());
-		brs->set_fire(b->GetFR());
-		brs->set_poison(b->GetPR());
-		brs->set_disease(b->GetDR());
-		auto *bgr = bg->mutable_gear_resists();
-		const StatBonuses *bsb = b->GetSpellBonusesPtr();
-		bgr->set_magic(b->GetMR() - bsb->MR);
-		bgr->set_cold(b->GetCR() - bsb->CR);
-		bgr->set_fire(b->GetFR() - bsb->FR);
-		bgr->set_poison(b->GetPR() - bsb->PR);
-		bgr->set_disease(b->GetDR() - bsb->DR);
-		if (Buffs_Struct *bb = b->GetBuffs()) {
-			for (int i = 0; i < b->GetMaxTotalSlots(); ++i) {
-				if (!IsValidSpell(bb[i].spellid)) {
-					continue;
-				}
-				auto *buff = bg->add_buffs();
-				buff->set_spell_id(bb[i].spellid);
-				buff->set_name(SpellName(bb[i].spellid));
-				buff->set_ticks(bb[i].ticsremaining);
-				buff->set_slot(i);
-			}
-		}
-		for (int16 slot = EQ::invslot::EQUIPMENT_BEGIN; slot <= EQ::invslot::EQUIPMENT_END; ++slot) {
-			const EQ::ItemInstance *inst = b->GetBotItem(slot);
-			if (inst && inst->GetItem()) {
-				auto *it = bg->add_equipment();
-				FillItem(it, inst, b);
-				it->set_slot(slot);
-				it->set_charges(inst->GetCharges());
-			}
-		}
-	}
-	std::string bots_bytes;
-	owned.SerializeToString(&bots_bytes);
-	if (snapshot || bots_bytes != session.last_bots) {
-		(snapshot ? frame.mutable_snapshot()->mutable_bots() : frame.mutable_delta()->mutable_bots())->Swap(&owned);
-		session.last_bots = std::move(bots_bytes);
-		changed = true;
 	}
 
-	std::string inventory_bytes;
-	inventory.SerializeToString(&inventory_bytes);
-	if (snapshot || inventory_bytes != session.last_inventory) {
-		(snapshot ? frame.mutable_snapshot()->mutable_inventory() : frame.mutable_delta()->mutable_inventory())->Swap(&inventory);
-		session.last_inventory = std::move(inventory_bytes);
-		changed = true;
-	}
-
-	// spawns: every mob in the zone except ourselves, and corpses (EQEmu keeps those in their own list)
+	// spawns: every mob in the zone except ourselves, and corpses (EQEmu keeps those in their own list). Each seen is stamped with this
+	// publish's generation; one left with an older stamp has gone
+	const uint32 gen = ++session.publish_gen;
 	auto publish_spawn = [&](uint32 id, Mob *mob) {
 		// a dying NPC stays in the mob list for a moment with its id already 0, before its corpse
 		// takes over: the client never sees it, so neither do we (it would be a spawn with id 0)
@@ -3016,21 +3103,22 @@ void HeadlessClientManager::Publish(const std::string &session_id, bool snapshot
 			return;
 		}
 
-		present.insert(id);
-
+		auto seen = session.seen.find(id);
+		const bool is_new = seen == session.seen.end();
+		// where it was when we last looked: its water needn't be looked up again
+		const bool still  = !is_new && std::fabs(seen->second.x - mob->GetX()) < MOVE_EPSILON &&
+			std::fabs(seen->second.y - mob->GetY()) < MOVE_EPSILON && std::fabs(seen->second.z - mob->GetZ()) < MOVE_EPSILON;
 		const uint32 hp_pct   = static_cast<uint32>(std::lround(std::max(0.0f, mob->GetHPRatio())));
 		const uint32 mana_pct = mob->GetMaxMana() > 0 ? static_cast<uint32>(std::lround(mob->GetManaRatio())) : 0;
 		const uint32 casting  = mob->IsCasting() ? mob->CastingSpellID() : 0;
-		const uint32 status   = SpawnStatusOf(mob);
+		const uint32 status   = SpawnStatusOf(mob, still ? ((seen->second.status & 32u) ? 1 : 0) : -1);
 		const uint64 buff_sig = BuffSigOf(mob, me);
 		const uint32 bot_skip = BotSkipOf(mob, me);
 		const uint32 loot     = LootOf(mob, me);
-		auto seen = session.seen.find(id);
-		const bool is_new = seen == session.seen.end();
 		if (!is_new) {
-			const SeenSpawn &s = seen->second;
-			if (std::fabs(s.x - mob->GetX()) < MOVE_EPSILON && std::fabs(s.y - mob->GetY()) < MOVE_EPSILON &&
-				std::fabs(s.z - mob->GetZ()) < MOVE_EPSILON && s.heading == mob->GetHeading() &&
+			SeenSpawn &s = seen->second;
+			s.gen = gen;
+			if (still && s.heading == mob->GetHeading() &&
 				s.hp_pct == hp_pct && s.level == mob->GetLevel() && s.name == mob->GetCleanName() &&
 				s.target_id == (mob->GetTarget() ? mob->GetTarget()->GetID() : 0) && s.mana_pct == mana_pct &&
 				s.casting_spell_id == casting && s.status == status && s.buff_sig == buff_sig && s.bot_skip == bot_skip &&
@@ -3039,10 +3127,16 @@ void HeadlessClientManager::Publish(const std::string &session_id, bool snapshot
 			}
 		}
 
-		FillSpawn(snapshot ? frame.mutable_snapshot()->add_spawns() : frame.mutable_delta()->add_spawns_changed(), mob, me);
+		int32  aggro    = is_new ? -1 : seen->second.aggro;
+		uint64 aggro_ms = is_new ? 0 : seen->second.aggro_ms;
+		if (is_new || now >= aggro_ms + AGGRO_EVERY_MS) {
+			aggro    = AggroOf(mob, me);
+			aggro_ms = now;
+		}
+		FillSpawn(snapshot ? frame.mutable_snapshot()->add_spawns() : frame.mutable_delta()->add_spawns_changed(), mob, me, status, aggro);
 		session.seen[id] = SeenSpawn{
 			mob->GetX(), mob->GetY(), mob->GetZ(), mob->GetHeading(), hp_pct, mob->GetLevel(), mob->GetCleanName(),
-			mob->GetTarget() ? mob->GetTarget()->GetID() : 0u, mana_pct, casting, status, buff_sig, bot_skip, loot
+			mob->GetTarget() ? mob->GetTarget()->GetID() : 0u, mana_pct, casting, status, buff_sig, bot_skip, loot, gen, aggro, aggro_ms
 		};
 		changed = true;
 	};
@@ -3055,7 +3149,7 @@ void HeadlessClientManager::Publish(const std::string &session_id, bool snapshot
 
 	if (!snapshot) {
 		for (auto s = session.seen.begin(); s != session.seen.end();) {
-			if (!present.count(s->first)) {
+			if (s->second.gen != gen) {
 				frame.mutable_delta()->add_spawns_removed(s->first);
 				s = session.seen.erase(s);
 				changed = true;
