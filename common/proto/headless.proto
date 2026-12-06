@@ -91,6 +91,11 @@ message SitCommand    { bool sit = 1; }                // false stands up
 // avoid: keep round the mobs that would aggro us where there's a way (a ZoneTo always does): a corpse run
 message MoveToCommand { float x = 1; float y = 2; float z = 3; bool plan_only = 4; bool avoid = 5; }
 message StopCommand   {}
+// Move as the client does from its keyboard (the operator's GM control, 6 Dec): forward -1..1 (back is at half speed), strafe -1..1 (right
+// positive), turn -1..1 (right positive), walk instead of run. Held until the next DriveCommand, or for DRIVE_HOLD_MS without one (a lost
+// controller stops): send it on every change and about twice a second while a key is down. All zero stops. The character keeps to the floor
+// and is stopped by walls and by zone lines; a MoveTo or Stop ends it. No doors, swimming or jumping yet.
+message DriveCommand  { float forward = 1; float strafe = 2; float turn = 3; bool walk = 4; }
 // group invite, as /invite: a player, or an EQEmu bot you own (HeadlessClients:AllowBots /
 // AllowGroupWithPlayers). Empty name invites the current target.
 message InviteCommand { string name = 1; }
@@ -246,6 +251,7 @@ message Command {
     BuffRemoveCommand     buff_remove     = 42;
     HealHoldCommand       heal_hold       = 43;
     RecoverCorpsesCommand recover_corpses = 44;
+    DriveCommand          drive           = 45;
   }
 }
 

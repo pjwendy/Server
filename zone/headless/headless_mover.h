@@ -80,6 +80,9 @@ public:
 	// accept a server-side move within the zone (#goto, summon), as the client does
 	void Place(const glm::vec3 &pos, float heading);
 	void Face(float heading); // turn where we stand (not while moving): a player faces what it fights
+	// keyboard movement (DriveCommand): forward, strafe and turn each -1..1; held for DRIVE_HOLD_MS unless renewed; all zero stops
+	std::string Drive(float forward, float strafe, float turn, bool walk);
+	bool Driving() const { return m_driving; }
 	bool Moving() const { return m_moving; }
 	// where the last walk found the navmesh wanting: why it failed, or a gap it went round (for
 	// fixing the zone's navmesh: MoveEvent.nav). kind: "no_mesh_here", "no_mesh_there",
@@ -239,6 +242,14 @@ private:
 	bool                   m_cant_jump = false; // ... or for a jump this character can't make
 	bool                   m_too_hot = false;   // ... or for more lava than this character can take (TooHot)
 	bool                   m_quiet = false;     // this walk is the mover's own (out of lava): no done callback for it
+	// driving (Drive): the keys held, until when, and the heading we turn
+	bool                   m_driving       = false;
+	float                  m_drive_forward = 0.0f, m_drive_strafe = 0.0f, m_drive_turn = 0.0f;
+	bool                   m_drive_walk    = false;
+	uint64                 m_drive_until   = 0;
+	float                  m_drive_heading = 0.0f;
+	void                   DriveTick();
+	void                   EndDrive();
 	uint64                 m_lava_out_at = 0;   // when LeaveLava last looked for a way out and found none
 	std::vector<bool>      m_jump_at;           // m_jump_at[i]: the step to m_path[i] is a jump
 	size_t                 m_jumping = SIZE_MAX; // the step being jumped (m_path index), and from where

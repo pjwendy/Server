@@ -764,6 +764,13 @@ std::string HeadlessClientManager::Execute(const std::string &session_id, Sessio
 			session.zone_line_boat = false;
 			return session.mover->Start(glm::vec3(m.x(), m.y(), m.z()), false, m.avoid());
 		}
+		case eqheadless::Command::kDrive: {
+			if (!session.mover) {
+				return "character is not ready to move";
+			}
+			const auto &d = cmd.drive();
+			return session.mover->Drive(d.forward(), d.strafe(), d.turn(), d.walk());
+		}
 		case eqheadless::Command::kStop: {
 			if (session.mover) {
 				session.mover->Stop(HeadlessMover::Result::Stopped);

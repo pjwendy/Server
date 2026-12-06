@@ -18,6 +18,7 @@ Every frame is a 4-byte big-endian length, then the protobuf message. The progra
 - [SitCommand](#sitcommand)
 - [MoveToCommand](#movetocommand)
 - [StopCommand](#stopcommand)
+- [DriveCommand](#drivecommand)
 - [InviteCommand](#invitecommand)
 - [FaceCommand](#facecommand)
 - [DisbandCommand](#disbandcommand)
@@ -218,6 +219,17 @@ Walk to a point along the zone's navmesh at the character's legal run speed, sen
 ### StopCommand
 
 *(no fields)*
+
+### DriveCommand
+
+Move as the client does from its keyboard (the operator's GM control, 6 Dec): forward -1..1 (back is at half speed), strafe -1..1 (right positive), turn -1..1 (right positive), walk instead of run. Held until the next DriveCommand, or for DRIVE_HOLD_MS without one (a lost controller stops): send it on every change and about twice a second while a key is down. All zero stops. The character keeps to the floor and is stopped by walls and by zone lines; a MoveTo or Stop ends it. No doors, swimming or jumping yet.
+
+| Field | Type | # | Notes |
+|---|---|---|---|
+| `forward` | float | 1 |  |
+| `strafe` | float | 2 |  |
+| `turn` | float | 3 |  |
+| `walk` | bool | 4 |  |
 
 ### InviteCommand
 
@@ -585,6 +597,7 @@ combine what is in a container: an inventory bag's slot, or 1000 (SLOT_TRADESKIL
 | `buff_remove` | [BuffRemoveCommand](#buffremovecommand) | 42 | (one of `action`) |
 | `heal_hold` | [HealHoldCommand](#healholdcommand) | 43 | (one of `action`) |
 | `recover_corpses` | [RecoverCorpsesCommand](#recovercorpsescommand) | 44 | (one of `action`) |
+| `drive` | [DriveCommand](#drivecommand) | 45 | (one of `action`) |
 
 ### CommandResult
 

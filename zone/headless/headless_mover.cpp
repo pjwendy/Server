@@ -51,6 +51,10 @@ static float FloorBelow(const glm::vec3 &p); // the floor under a point (below)
 
 namespace {
 	constexpr uint64 TICK_MS        = 100;
+	constexpr uint64 DRIVE_HOLD_MS  = 1500;   // a DriveCommand holds this long without the next (the controller sends one twice a second)
+	constexpr float  DRIVE_TURN     = 160.0f; // heading units (512 a turn) a second at full turn: about the client's
+	constexpr float  DRIVE_BACK     = 0.5f;   // backing up goes at half speed, as the client's
+	constexpr float  DRIVE_STEP_UP  = 8.0f;   // the highest step up a drive takes in one go (a stair); falls are taken
 	constexpr uint64 CATCH_UP_TICKS = 5;    // a late tick moves us for the time since the last one, at most this many ticks' worth
 	constexpr uint64 LATE_LOG_MS    = 60000; // late ticks reported at most this often
 	// mob movement uses frame_time * speed * 0.4 * 1.45 (mob_movement_manager.cpp); match it
@@ -1413,6 +1417,10 @@ std::string HeadlessMover::Surface()
 
 void HeadlessMover::Stop(Result why)
 {
+	if (m_driving) {
+		EndDrive(); // (no MoveEvent: a drive isn't a walk somebody waits for)
+		return;
+	}
 	if (!m_moving) {
 		return;
 	}
@@ -1478,9 +1486,119 @@ void HeadlessMover::Face(float heading)
 	SendUpdate(glm::vec3(me->GetX(), me->GetY(), me->GetZ()), heading, 0);
 }
 
+std::string HeadlessMover::Drive(float forward, float strafe, float turn, bool walk)
+{
+	Client *me = m_stream->GetClient();
+	if (!me || !me->Connected()) {
+		return "character is not in the zone";
+	}
+	if (m_moving && !m_driving) {
+		Stop(Result::Stopped); // (a walk under way ends: the keys take over)
+	}
+	m_drive_forward = std::clamp(forward, -1.0f, 1.0f);
+	m_drive_strafe  = std::clamp(strafe, -1.0f, 1.0f);
+	m_drive_turn    = std::clamp(turn, -1.0f, 1.0f);
+	m_drive_walk    = walk;
+	m_drive_until   = NowMs() + DRIVE_HOLD_MS;
+	if (m_drive_forward == 0.0f && m_drive_strafe == 0.0f && m_drive_turn == 0.0f) {
+		if (m_driving) {
+			EndDrive();
+		}
+		return "";
+	}
+	if (!m_driving) {
+		if (me->IsSitting()) { // (a real client stands up to move)
+			auto app = new EQApplicationPacket(OP_SpawnAppearance, sizeof(SpawnAppearance_Struct));
+			auto *sa = reinterpret_cast<SpawnAppearance_Struct *>(app->pBuffer);
+			sa->spawn_id  = me->GetID();
+			sa->type      = AppearanceType::Animation;
+			sa->parameter = Animation::Standing;
+			m_stream->Inject(app);
+		}
+		m_driving       = true;
+		m_moving        = true;
+		m_pos           = glm::vec3(me->GetX(), me->GetY(), me->GetZ());
+		m_drive_heading = me->GetHeading();
+		m_last_tick_ms  = NowMs();
+		m_timer         = std::make_unique<EQ::Timer>(TICK_MS, true, [this](EQ::Timer *) { Tick(); });
+	}
+	return "";
+}
+
+void HeadlessMover::EndDrive()
+{
+	m_driving = false;
+	m_moving  = false;
+	if (m_timer) {
+		m_timer->Stop();
+	}
+	if (Client *me = m_stream->GetClient()) {
+		SendUpdate(m_pos, m_drive_heading, 0); // standing still
+	}
+}
+
+void HeadlessMover::DriveTick()
+{
+	Client *me = m_stream->GetClient();
+	if (!me || !me->Connected()) {
+		return;
+	}
+	const uint64 now = NowMs();
+	if (now > m_drive_until) {
+		EndDrive(); // (the controller went quiet: stop, as a client whose keys came up)
+		return;
+	}
+	const float dt = static_cast<float>(std::min<uint64>(std::max<uint64>(now - m_last_tick_ms, 1), TICK_MS * CATCH_UP_TICKS)) / 1000.0f;
+	m_last_tick_ms = now;
+	// the server moved us (a #goto, a summon): from there
+	const glm::vec3 server_pos(me->GetX(), me->GetY(), me->GetZ());
+	if (glm::length(glm::vec3(server_pos.x - m_pos.x, server_pos.y - m_pos.y, 0.0f)) > 50.0f) {
+		m_pos = server_pos;
+	}
+	// (EQ's world is mirrored, +x west: the heading grows anticlockwise seen from above, so a turn to the right lowers it)
+	m_drive_heading = std::fmod(m_drive_heading - m_drive_turn * DRIVE_TURN * dt + 512.0f, 512.0f);
+	uint32 animation = 0;
+	if (m_drive_forward != 0.0f || m_drive_strafe != 0.0f) {
+		// the heading: 0 is +y, 128 is +x (CalculateHeadingAngleBetweenPositions); forward along it, and right a quarter turn lower (+x is
+		// west: heading - 128)
+		const float a  = m_drive_heading * 3.14159265f / 256.0f;
+		glm::vec2   fw(std::sin(a), std::cos(a)), right(-std::cos(a), std::sin(a));
+		glm::vec2   dir = fw * m_drive_forward * (m_drive_forward < 0.0f ? DRIVE_BACK : 1.0f) + right * m_drive_strafe;
+		const float len = glm::length(dir);
+		if (len > 1.0f) {
+			dir /= len;
+		}
+		const float speed = m_drive_walk ? me->GetWalkspeed() * SPEED_TO_UNITS : RunSpeed(me);
+		glm::vec3   next(m_pos.x + dir.x * speed * dt, m_pos.y + dir.y * speed * dt, m_pos.z);
+		bool        blocked = zone && zone->zonemap &&
+			!zone->zonemap->CheckLoS(m_pos + glm::vec3(0.0f, 0.0f, BODY_HEIGHT), next + glm::vec3(0.0f, 0.0f, BODY_HEIGHT));
+		if (!blocked) {
+			const float fixed = me->GetFixedZ(glm::vec3(next.x, next.y, m_pos.z + DRIVE_STEP_UP));
+			if (fixed <= BEST_Z_INVALID + 1.0f || fixed - m_pos.z > DRIVE_STEP_UP) {
+				blocked = true; // (no floor there, or a wall's foot higher than a step)
+			}
+			else {
+				next.z = fixed;
+			}
+		}
+		if (!blocked && zone && zone->HasWaterMap() && zone->watermap->InZoneLine(next) && !zone->watermap->InZoneLine(m_pos)) {
+			blocked = true; // (zone lines aren't walked through yet: #zone does it)
+		}
+		if (!blocked) {
+			m_pos     = next;
+			animation = static_cast<uint32>(m_drive_walk ? me->GetWalkspeed() : me->GetRunspeed());
+		}
+	}
+	SendUpdate(m_pos, m_drive_heading, animation);
+}
+
 void HeadlessMover::Tick()
 {
 	Client *me = m_stream->GetClient();
+	if (m_driving) {
+		DriveTick();
+		return;
+	}
 	if (!m_moving || !me || !me->Connected()) {
 		return;
 	}

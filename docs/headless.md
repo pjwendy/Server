@@ -240,6 +240,7 @@ eqmq gives each one a method, and most a MacroQuest slash command too.
 | `chat` | Say, tell, group, guild, raid, shout, OOC, auction. A say starting with `#` is a GM command (if the account's status allows it). One starting with `^` is an EQEmu bot command (if `AllowBots`). |
 | `sit` | Sit or stand. |
 | `move_to`, `stop` | Walk to a point on the navmesh, or only plan the walk (`plan_only`: the route's length and its points, up to about 120, or no route). A walk by a sitting character is refused until it has stood up (send `sit` first). |
+| `drive` | Move as the client does from its keyboard: `forward`, `strafe` and `turn` each -1..1 (backing up at half speed), `walk` instead of run. It holds for 1.5 s unless sent again (send it on each change and about twice a second while a key is down; a controller that goes quiet stops); all zero stops. The character keeps to the floor, steps up at most a stair, and is stopped by walls and zone lines; a `move_to` or `stop` ends it. No doors, swimming or jumping yet. |
 | `zone_to` | Walk to the zone line for a neighbouring zone and through it; or, where no zone line has a walk, to a **boat** to that zone (see [Boats](#boats)). |
 | `surface` | Under water: swim straight up to the surface, for air (a `MoveEvent` when there). |
 | `cast`, `stop_cast`, `memorize`, `scribe` | Cast from a gem, interrupt, memorise a spell, scribe a scroll into the book. |
