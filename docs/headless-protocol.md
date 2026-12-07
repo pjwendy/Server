@@ -446,11 +446,10 @@ under water: swim straight up to the surface, for air (a MoveEvent when there)
 
 ### ClickDoorCommand
 
-click a door in this zone by its door id, as the client does: a teleporter or a Plane of Knowledge book takes you where it goes (the server checks the distance, keys and locks)
-
 | Field | Type | # | Notes |
 |---|---|---|---|
 | `door_id` | uint32 | 1 |  |
+| `open_only` | bool | 2 | only if it's shut: a click on an open door shuts it, so a key holder keeping a door open for others clicks with this |
 
 ### CorpseDragCommand
 
@@ -463,11 +462,12 @@ click a door in this zone by its door id, as the client does: a teleporter or a 
 
 ### ClickObjectCommand
 
-tradeskills: a forge, oven, kiln, brew barrel and so on is a world object (the zone's object table); the items go into it with MoveItem (to its slots, EQ::invslot::WORLD_BEGIN on) and Combine does the rest, as the client's Combine button does open a world container by its object table id (the server checks the distance), as a click on it
+tradeskills: a forge, oven, kiln, brew barrel and so on is a world object (the zone's object table); the items go into it with MoveItem (to its slots, EQ::invslot::WORLD_BEGIN on) and Combine does the rest, as the client's Combine button does
 
 | Field | Type | # | Notes |
 |---|---|---|---|
-| `object_id` | uint32 | 1 |  |
+| `object_id` | uint32 | 1 | open a world container by its object table id (the server checks the distance), as a click on it |
+| `item_id` | uint32 | 2 | or, with object_id 0: pick up the ground spawn of this item nearest us (a key or a part lying on the floor), as a click on it; refused with where the nearest is when none is up within reach (25); it comes to the cursor, as for a player: put it away after |
 
 ### CloseObjectCommand
 

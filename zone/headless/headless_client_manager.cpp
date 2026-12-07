@@ -819,6 +819,9 @@ std::string HeadlessClientManager::Execute(const std::string &session_id, Sessio
 			if (!door) {
 				return fmt::format("no door {} in this zone", id);
 			}
+			if (cmd.click_door().open_only() && door->IsDoorOpen()) {
+				return ""; // (open already: a click would shut it)
+			}
 			auto app = new EQApplicationPacket(OP_ClickDoor, sizeof(ClickDoor_Struct));
 			auto *cd = reinterpret_cast<ClickDoor_Struct *>(app->pBuffer);
 			cd->doorid    = door->GetDoorID();
@@ -830,6 +833,42 @@ std::string HeadlessClientManager::Execute(const std::string &session_id, Sessio
 		case eqheadless::Command::kClickObject: {
 			// as the client clicks a world container (OP_ClickObject): the server opens it for us if we're within reach
 			const uint32 id = cmd.click_object().object_id();
+			if (id == 0 && cmd.click_object().item_id()) {
+				// a ground spawn (the ground_spawns table: an entity, not the object table): the nearest of this item that's up, picked up
+				// as a click on it does (Object::HandleClick puts it on the cursor), within GROUND_REACH as the client would allow
+				constexpr float GROUND_REACH = 25.0f;
+				const uint32    item         = cmd.click_object().item_id();
+				const glm::vec3 at(me->GetX(), me->GetY(), me->GetZ());
+				Object *best = nullptr;
+				float   near = 0.0f;
+				for (const auto &[eid, o] : entity_list.GetObjectList()) {
+					if (!o || !o->IsGroundSpawnUp() || o->GetItemID() != item) {
+						continue;
+					}
+					const float d = glm::distance(at, glm::vec3(o->GetX(), o->GetY(), o->GetZ()));
+					if (!best || d < near) {
+						best = o;
+						near = d;
+					}
+				}
+				if (!best) {
+					return fmt::format("no ground spawn of item {} up in this zone", item);
+				}
+				if (near > GROUND_REACH) {
+					return fmt::format("the nearest ground spawn of item {} is at ({:.0f}, {:.0f}, {:.0f}), {:.0f} away", item, best->GetX(),
+						best->GetY(), best->GetZ(), near);
+				}
+				if (me->GetInv().GetItem(EQ::invslot::slotCursor)) {
+					return "something is on the cursor: put it away first";
+				}
+				auto app = new EQApplicationPacket(OP_ClickObject, sizeof(ClickObject_Struct));
+				auto *co = reinterpret_cast<ClickObject_Struct *>(app->pBuffer);
+				co->drop_id   = best->GetID();
+				co->player_id = me->GetID();
+				stream->Inject(app);
+				LogHeadlessClient("[{}] picking up ground spawn [{}] item [{}]", me->GetCleanName(), best->GetID(), item);
+				return "";
+			}
 			Object *object = entity_list.GetObjectByDBID(id);
 			if (!object) {
 				return fmt::format("no object {} in this zone", id);

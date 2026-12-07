@@ -145,6 +145,7 @@ public:
 	~Object();
 	bool Process();
 	bool IsGroundSpawn() { return m_ground_spawn; }
+	bool IsGroundSpawnUp() { return m_ground_spawn && m_inst && !respawn_timer.Enabled(); } // (headless: a ground spawn to pick up now)
 	// Event handlers
 	bool HandleClick(Client* sender, const ClickObject_Struct* click_object);
 	void Close();
