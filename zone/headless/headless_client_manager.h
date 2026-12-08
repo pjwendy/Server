@@ -42,6 +42,7 @@ namespace eqheadless {
 	class Command;
 	class Item;
 	class ServerFrame;
+	class SpawnQueryCommand;
 	class Spawn;
 }
 
@@ -176,6 +177,7 @@ private:
 	std::string GiveToPlayer(const std::string &session_id, Session &session, Client *me, Client *to, int16 slot, uint32 quantity);
 	static constexpr uint32 GIVE_STEP_MS = 700; // between a player trade's steps (each side's packets in its own Process)
 	void SendMovementHistory(Session &session);
+	void SendSpawnQuery(const std::string &session_id, uint32 command_id, const eqheadless::SpawnQueryCommand &q); // any zone's live NPCs by name (read-only)
 	void SendResult(const std::string &session_id, uint32 command_id, const std::string &error);
 
 	void Publish(const std::string &session_id, bool snapshot);

@@ -211,6 +211,27 @@ message HealHoldCommand    { uint32 seconds = 1; }
 message RecoverCorpsesCommand { string zone = 1; float x = 2; float y = 3; float z = 4; }
 message CombineCommand     { int32 container_slot = 1; } // combine what is in a container: an inventory bag's slot, or 1000 (SLOT_TRADESKILL_EXPERIMENT_COMBINE) for the world container opened; the answer is chat (the skill-ups and the product land in the inventory)
 
+// Which NPCs are spawned in a zone right now (instance 0), by name: read-only, any zone, not only the asker's. World answers at once
+// when the zone isn't up (zone_up false, no npcs); otherwise the zone itself answers. A name matches an NPC's npc_types name or its
+// clean name, case, '#', '_' and the spawn's number suffix ignored ("Cazic_Thule", "cazic thule"). The answer is the CommandResult's
+// spawns. (A boss's respawn timer says only that it may be up: a placeholder, an event stalled, a roamer's place are the zone's to say.)
+message SpawnQueryCommand { uint32 zone_id = 1; repeated string names = 2; }
+
+message SpawnQueryNpc {
+  uint32 spawn_id    = 1;
+  uint32 npc_type_id = 2;
+  string name        = 3; // its npc_types name
+  float  x = 4; float y = 5; float z = 6;
+  int32  hp_pct      = 7;
+  bool   engaged     = 8; // on someone's hate list, fighting
+}
+
+message SpawnQueryResult {
+  uint32 zone_id = 1;
+  bool   zone_up = 2;
+  repeated SpawnQueryNpc npcs = 3;
+}
+
 message Command {
   uint32 id = 1; // echoed in CommandResult
   oneof action {
@@ -258,6 +279,7 @@ message Command {
     HealHoldCommand       heal_hold       = 43;
     RecoverCorpsesCommand recover_corpses = 44;
     DriveCommand          drive           = 45;
+    SpawnQueryCommand     spawn_query     = 46;
   }
 }
 
@@ -265,6 +287,7 @@ message CommandResult {
   uint32 id    = 1;
   bool   ok    = 2;
   string error = 3;
+  SpawnQueryResult spawns = 4; // a SpawnQueryCommand's answer
 }
 
 // ---- events (M2.2) ----

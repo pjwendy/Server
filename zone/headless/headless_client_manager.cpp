@@ -48,6 +48,9 @@
 
 #include "headless.pb.h"
 
+#include <cctype>
+#include <set>
+
 #include <algorithm>
 #include <fstream>
 #include <cmath>
@@ -602,13 +605,20 @@ void HeadlessClientManager::HandleCommand(ServerPacket *pack)
 	}
 
 	const std::string session_id = SessionID(f->session_id, sizeof(f->session_id));
+	eqheadless::Command cmd;
+	const bool parsed = cmd.ParseFromArray(f->data, static_cast<int>(f->length));
+	if (parsed && cmd.has_spawn_query()) {
+		// (asked of this zone by world for a session that may be in another zone: answered here, the session's own state untouched)
+		SendSpawnQuery(session_id, cmd.id(), cmd.spawn_query());
+		return;
+	}
+
 	auto it = m_sessions.find(session_id);
 	if (it == m_sessions.end() || !it->second.stream) {
 		return;
 	}
 
-	eqheadless::Command cmd;
-	if (!cmd.ParseFromArray(f->data, static_cast<int>(f->length))) {
+	if (!parsed) {
 		SendResult(session_id, 0, "malformed command");
 		return;
 	}
@@ -2545,6 +2555,58 @@ void HeadlessClientManager::OnOutgoing(const std::string &session_id, const EQAp
 			return;
 	}
 
+	SendFrame(session_id, frame);
+}
+
+// a name as SpawnQueryCommand compares them: lower case, no '#', '_' as a space, no trailing spawn number ("Cazic_Thule00" is "cazic thule")
+static std::string SpawnQueryKey(const std::string &name)
+{
+	std::string out;
+	for (char c : name) {
+		if (c == '#') {
+			continue;
+		}
+		out.push_back(c == '_' ? ' ' : static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+	}
+	while (!out.empty() && (std::isdigit(static_cast<unsigned char>(out.back())) || out.back() == ' ')) {
+		out.pop_back();
+	}
+	return out;
+}
+
+void HeadlessClientManager::SendSpawnQuery(const std::string &session_id, uint32 command_id, const eqheadless::SpawnQueryCommand &q)
+{
+	eqheadless::ServerFrame frame;
+	auto *r = frame.mutable_result();
+	r->set_id(command_id);
+	r->set_ok(true);
+	auto *out = r->mutable_spawns();
+	out->set_zone_id(q.zone_id());
+	const bool here = zone && zone->GetZoneID() == q.zone_id() && zone->GetInstanceID() == 0;
+	out->set_zone_up(here);
+	if (here) {
+		std::set<std::string> want;
+		for (const auto &n : q.names()) {
+			want.insert(SpawnQueryKey(n));
+		}
+		for (const auto &[id, npc] : entity_list.GetNPCList()) {
+			if (!npc || npc->IsCorpse() || npc->GetHP() <= 0) {
+				continue;
+			}
+			if (!want.count(SpawnQueryKey(npc->GetOrigName())) && !want.count(SpawnQueryKey(npc->GetCleanName()))) {
+				continue;
+			}
+			auto *e = out->add_npcs();
+			e->set_spawn_id(npc->GetID());
+			e->set_npc_type_id(npc->GetNPCTypeID());
+			e->set_name(npc->GetOrigName());
+			e->set_x(npc->GetX());
+			e->set_y(npc->GetY());
+			e->set_z(npc->GetZ());
+			e->set_hp_pct(npc->GetIntHPRatio());
+			e->set_engaged(npc->IsEngaged());
+		}
+	}
 	SendFrame(session_id, frame);
 }
 

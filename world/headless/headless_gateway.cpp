@@ -361,6 +361,22 @@ void HeadlessGateway::ForwardCommand(Session *s, const eqheadless::Command &cmd)
 	}
 
 	auto *zs = ZSList::Instance()->FindByID(s->zone_server_id);
+	if (cmd.has_spawn_query()) {
+		// (any zone's spawns, not only the asker's: sent to that zone, which answers the session itself; a zone that isn't up is
+		// answered here. Read-only: the planner asks before it sends a raid, the timers in the database saying only "may be up")
+		const uint32 zone_id = cmd.spawn_query().zone_id();
+		zs = ZSList::Instance()->FindByZoneID(zone_id);
+		if (!zs || zs->IsBootingUp()) {
+			eqheadless::ServerFrame frame;
+			auto *r = frame.mutable_result();
+			r->set_id(cmd.id());
+			r->set_ok(true);
+			r->mutable_spawns()->set_zone_id(zone_id);
+			r->mutable_spawns()->set_zone_up(false);
+			Send(s, frame);
+			return;
+		}
+	}
 	if (!zs) {
 		return; // OnTick closes sessions whose zone went away
 	}
