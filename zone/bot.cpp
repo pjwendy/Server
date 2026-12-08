@@ -3539,7 +3539,7 @@ bool Bot::IsValidTarget(
 		(!Charmed() && tar->GetUltimateOwner()->IsOfClientBotMerc()) ||
 		lo_distance > leash_distance ||
 		tar_distance > leash_distance ||
-		(!GetAttackingFlag() && !HasLoS()) ||
+		(!GetAttackingFlag() && !GetPullingFlag() && !HasLoS()) || // a pulling bot walks to the mob: no line of sight from where it stands isn't a reason to drop it
 		!IsAttackAllowed(tar)
 	) {
 		invalid_target_state = true;
