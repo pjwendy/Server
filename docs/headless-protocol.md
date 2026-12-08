@@ -57,6 +57,9 @@ Every frame is a 4-byte big-endian length, then the protobuf message. The progra
 - [HealHoldCommand](#healholdcommand)
 - [RecoverCorpsesCommand](#recovercorpsescommand)
 - [CombineCommand](#combinecommand)
+- [SpawnQueryCommand](#spawnquerycommand)
+- [SpawnQueryNpc](#spawnquerynpc)
+- [SpawnQueryResult](#spawnqueryresult)
 - [Command](#command)
 - [CommandResult](#commandresult)
 - [ChatMessage](#chatmessage)
@@ -549,6 +552,36 @@ combine what is in a container: an inventory bag's slot, or 1000 (SLOT_TRADESKIL
 |---|---|---|---|
 | `container_slot` | int32 | 1 |  |
 
+### SpawnQueryCommand
+
+Which NPCs are spawned in a zone right now (instance 0), by name: read-only, any zone, not only the asker's. World answers at once when the zone isn't up (zone_up false, no npcs); otherwise the zone itself answers. A name matches an NPC's npc_types name or its clean name, case, '#', '_' and the spawn's number suffix ignored ("Cazic_Thule", "cazic thule"). The answer is the CommandResult's spawns. (A boss's respawn timer says only that it may be up: a placeholder, an event stalled, a roamer's place are the zone's to say.)
+
+| Field | Type | # | Notes |
+|---|---|---|---|
+| `zone_id` | uint32 | 1 |  |
+| `names` | repeated string | 2 |  |
+
+### SpawnQueryNpc
+
+| Field | Type | # | Notes |
+|---|---|---|---|
+| `spawn_id` | uint32 | 1 |  |
+| `npc_type_id` | uint32 | 2 |  |
+| `name` | string | 3 | its npc_types name |
+| `x` | float | 4 |  |
+| `y` | float | 5 |  |
+| `z` | float | 6 |  |
+| `hp_pct` | int32 | 7 |  |
+| `engaged` | bool | 8 | on someone's hate list, fighting |
+
+### SpawnQueryResult
+
+| Field | Type | # | Notes |
+|---|---|---|---|
+| `zone_id` | uint32 | 1 |  |
+| `zone_up` | bool | 2 |  |
+| `npcs` | repeated [SpawnQueryNpc](#spawnquerynpc) | 3 |  |
+
 ### Command
 
 | Field | Type | # | Notes |
@@ -598,6 +631,7 @@ combine what is in a container: an inventory bag's slot, or 1000 (SLOT_TRADESKIL
 | `heal_hold` | [HealHoldCommand](#healholdcommand) | 43 | (one of `action`) |
 | `recover_corpses` | [RecoverCorpsesCommand](#recovercorpsescommand) | 44 | (one of `action`) |
 | `drive` | [DriveCommand](#drivecommand) | 45 | (one of `action`) |
+| `spawn_query` | [SpawnQueryCommand](#spawnquerycommand) | 46 | (one of `action`) |
 
 ### CommandResult
 
@@ -606,6 +640,7 @@ combine what is in a container: an inventory bag's slot, or 1000 (SLOT_TRADESKIL
 | `id` | uint32 | 1 |  |
 | `ok` | bool | 2 |  |
 | `error` | string | 3 |  |
+| `spawns` | [SpawnQueryResult](#spawnqueryresult) | 4 | a SpawnQueryCommand's answer |
 
 ## Events
 
