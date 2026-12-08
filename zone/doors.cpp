@@ -257,6 +257,13 @@ void Doors::HandleClick(Client *sender, uint8 trigger)
 		player_has_key = true;
 	}
 
+	// a key on the keyring opens the door whatever is on the cursor: with anything there the chain below took it for a lockpick and never
+	// reached its keyring check, so a teleport pad whose key was only on the keyring (the first use puts it there) refused to move a
+	// player holding an item (the Plane of Sky's island pads, 7 Dec 2026)
+	if (!player_has_key && required_key_item && !disable_add_to_key_ring && sender->KeyRingCheck(required_key_item)) {
+		player_has_key = true;
+	}
+
 	if (player_has_key) {
 		player_key = required_key_item;
 	}
