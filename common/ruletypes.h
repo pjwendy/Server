@@ -390,6 +390,7 @@ RULE_BOOL(Zone, ZoneShardQuestMenuOnly, false, "Set to true if you only want que
 RULE_BOOL(Zone, StateSaveEntityVariables, true, "Set to true if you want buffs to be saved on shutdown")
 RULE_BOOL(Zone, StateSaveBuffs, true, "Set to true if you want buffs to be saved on shutdown")
 RULE_INT(Zone, StateSaveClearDays, 7, "Clears state save data older than this many days")
+RULE_BOOL(Zone, StateSaveDynamicNPCs, true, "Set to false to leave out of the saved zone state the NPCs with no spawn point (quest and event spawns): a script that spawns them again on every boot otherwise piles them up, each restored copy beside the new ones")
 RULE_BOOL(Zone, StateSavingOnShutdown, true, "Set to true if you want zones to save state on shutdown (npcs, corpses, loot, entity variables, buffs etc.)")
 RULE_INT(Zone, UpdateWhoTimer, 120, "Seconds between updates to /who list, CLE stale timer")
 RULE_CATEGORY_END()

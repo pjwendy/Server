@@ -622,6 +622,11 @@ bool Zone::LoadZoneState(
 			continue;
 		}
 
+		// (saved before the rule was set, or by a zone that still saves them: not brought back; NPC corpses still are)
+		if (!s.is_corpse && !RuleB(Zone, StateSaveDynamicNPCs)) {
+			continue;
+		}
+
 		auto npc_type = content_db.LoadNPCTypesData(s.npc_id);
 		if (!npc_type) {
 			LogZoneState("Failed to load NPC type data for npc_id [{}]", s.npc_id);
@@ -758,6 +763,7 @@ void Zone::SaveZoneState()
 	for (auto &n: entity_list.GetNPCList()) {
 		// everything below here is dynamically spawned
 		bool ignore_npcs =
+				 !RuleB(Zone, StateSaveDynamicNPCs) ||
 				 n.second->GetSpawnGroupId() > 0 ||
 				 n.second->GetNPCTypeID() < 100 ||
 				 n.second->GetNPCTypeID() == 500 || // Trap::CreateHiddenTrigger
