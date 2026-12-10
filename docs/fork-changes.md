@@ -53,6 +53,8 @@ at the next merge:
 | #5140 | Barter: a buy line's search text is escaped. |
 | #5142 | Guild tribute: the platinum is taken before the favor is granted for a donation. |
 | #5136 | Quest API (Perl): a group's `GetMember` returns only clients. |
+| [8d10238](https://github.com/pjwendy/Server/commit/8d10238db) | Merchants: a purchase refused for no room gives the price back (the coin was taken before the room check and the item destroyed). |
+| [fca20f5](https://github.com/pjwendy/Server/commit/fca20f55c) | Inventory: a bag holding items can't be moved into another bag's slot (its contents lived only in the zone's memory and were lost at the next zone, login or death); the cursor queue's items no longer overwrite, in the database, what a bag on the cursor holds. |
 
 ## Bots
 
