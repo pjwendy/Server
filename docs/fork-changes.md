@@ -9,7 +9,7 @@ offered upstream), and changes to bots, pathing and rules. They're listed here. 
 defaults to upstream's behaviour unless noted.
 
 `headless` is upstream's `master` with these commits on top; upstream is merged in from time to time
-(last: [dbb9b60](https://github.com/pjwendy/Server/commit/dbb9b60a1), upstream as of 18 Nov 2026).
+(last: [e573212](https://github.com/pjwendy/Server/commit/e57321288), upstream as of 7 Dec 2026).
 The module itself (`world/headless/`, `zone/headless/`, `common/proto/headless.proto`) is described in
 [headless.md](headless.md), its protocol in [headless-protocol.md](headless-protocol.md); its one
 database table, `headless_client_tokens`, is created by world when it starts.
@@ -36,6 +36,9 @@ database table, `headless_client_tokens`, is created by world when it starts.
 | [909ff9c](https://github.com/pjwendy/Server/commit/909ff9cd1) | With `Zone:StateSavingOnShutdown`, a restored spawn point took its respawn time and variance from the saved copy, which is re-saved at every shutdown, so a changed `spawn2.respawntime` never took effect. They come from `spawn2` now, as the location already did. |
 | [a221fb9](https://github.com/pjwendy/Server/commit/a221fb90b) | Bots: a beneficial buff was refused when the target's buffs in every window (long, songs, disc) reached the long window's size: one song on and a long slot free refused every long buff ("Ability failed to cast"). The room is now looked for in the spell's own window, and a refresh needs none. |
 | [2da78a3](https://github.com/pjwendy/Server/commit/2da78a3a3) | Bots: settings for the commanded spell types. |
+| [c1f7287](https://github.com/pjwendy/Server/commit/c1f728799) | Targeting: an invisible client couldn't target itself (`IsInvisible(this)` is true for its own invisibility), so a buff that needs the caster's owner as its target failed under Camouflage. Self is always targetable now; other targets keep the invisibility, range and body type checks. |
+| [f69983a](https://github.com/pjwendy/Server/commit/f69983af2) | Bots: `Bot::IsValidTarget` dropped a target the bot couldn't see unless it was already attacking, so a bot sent to pull a mob out of sight of the camp gave up before walking to it. The pulling flag exempts it as attacking does; `TargetValidation` still ends a pull that can't go on. |
+| [d461ae3](https://github.com/pjwendy/Server/commit/d461ae309) | Doors: with any item on the cursor `HandleClick` took it for a lockpick and never reached the keyring check, so a door or teleport pad whose key was only on the keyring refused (the Plane of Sky's island pads). |
 
 ## Fixes taken early from upstream's `develop`
 
@@ -94,6 +97,7 @@ For every player's bots, not only headless characters'. The commands and behavio
 | [284de39ce](https://github.com/pjwendy/Server/commit/284de39ce) | `HeadlessClients:RecoverCorpses` (default false): the headless `recover_corpses` command, a GM's corpse recovery (moved to a spot, every corpse summoned there and raised 100%) without a GM character. |
 | [da5f211](https://github.com/pjwendy/Server/commit/da5f21179) | `Zone:RespawnMultiplier` (default 1.0): every spawn point's respawn time multiplied, with a 10-second floor. |
 | [64753c6](https://github.com/pjwendy/Server/commit/64753c60d) | `Zone:CoinDropMultiplier` (default 1.0): the coin an NPC's loot table rolls, multiplied. |
+| [d82a575](https://github.com/pjwendy/Server/commit/d82a5753e) | `Zone:StateSaveDynamicNPCs` (default true): false leaves NPCs with no spawn point (quest and event spawns) out of a zone's saved state and its restore (NPC corpses are still saved). The state is restored inside `Zone::Init`, before the zone counts as loaded, so a zone script's `event_spawn_zone` never sees a restored NPC, and a script that spawns its NPCs again at every boot piles them up beside the restored copies (an event reached 6,776 saved NPCs; restoring them outlasted a login's wait). |
 | [338194b](https://github.com/pjwendy/Server/commit/338194b2e), [6750c40](https://github.com/pjwendy/Server/commit/6750c40c8) | `HeadlessClients:LavaCost` (100) and `HeadlessClients:LavaDamage` (default true): see [headless.md, Rules](headless.md#rules). The other `HeadlessClients` rules are the module's own and are listed there too. |
 
 ## Other changes outside the module
@@ -102,6 +106,7 @@ For every player's bots, not only headless characters'. The commands and behavio
 |---|---|
 | [53a4f5c](https://github.com/pjwendy/Server/commit/53a4f5cb7) | `Client::StageParcelPlatinum`: platinum moved from the purse into the parcel window, as the client's coin move does, for a headless character's money parcel. |
 | [3abdb60](https://github.com/pjwendy/Server/commit/3abdb601f) | A headless character's corpse is consented to its guild when it is made (`HeadlessClients:ConsentGuildCorpses`). |
+| [3240ec2](https://github.com/pjwendy/Server/commit/3240ec293) | `Object::IsGroundSpawnUp`, for the module's pick-up of a ground spawn by item id (`ClickObjectCommand.item_id`). |
 
 ## Build
 
