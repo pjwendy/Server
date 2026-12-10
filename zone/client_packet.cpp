@@ -14299,12 +14299,14 @@ void Client::Handle_OP_ShopPlayerBuy(const EQApplicationPacket *app)
 		freeslotid = m_inv.FindFreeSlot(false, true, item->Size);
 	}
 
-	// shouldn't we be reimbursing if these two fail?
+	// no room: the price taken above is given back (it was kept, and the item destroyed: a 91,000 pp bridle bought with full bags
+	// and the cursor occupied cost the coin and gave nothing)
 
 	//make sure we are not completely full...
 	if (freeslotid == EQ::invslot::slotCursor) {
 		if (m_inv.GetItem(EQ::invslot::slotCursor) != nullptr) {
 			Message(Chat::Red, "You do not have room for any more items.");
+			AddMoneyToPP(static_cast<uint64>(mpo->price), true);
 			safe_delete(outapp);
 			safe_delete(inst);
 			return;
@@ -14313,6 +14315,7 @@ void Client::Handle_OP_ShopPlayerBuy(const EQApplicationPacket *app)
 
 	if (!stacked && freeslotid == INVALID_INDEX) {
 		Message(Chat::Red, "You do not have room for any more items.");
+		AddMoneyToPP(static_cast<uint64>(mpo->price), true);
 		safe_delete(outapp);
 		safe_delete(inst);
 		return;
