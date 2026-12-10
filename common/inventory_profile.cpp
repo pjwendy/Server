@@ -321,6 +321,25 @@ bool EQ::InventoryProfile::SwapItem(
 	ItemInstance *source_item_instance      = GetItem(source_slot);
 	ItemInstance *destination_item_instance = GetItem(destination_slot);
 
+	// a container with things in it goes only where containers are kept (a general, bank, shared bank, trade slot or the cursor),
+	// never into a bag's slot: the database saves a bag's contents only for those slots (UpdateInventorySlot), and the corpse,
+	// the inventory packets and the next load walk one level deep, so what was inside lived on in the zone's memory alone and
+	// vanished at the next zone, login or death with no event (the clients refuse it; a scripted mover didn't)
+	if (
+		source_item_instance && source_item_instance->IsNoneEmptyContainer() &&
+		destination_slot > invslot::EQUIPMENT_END && !SupportsContainers(destination_slot)
+	) {
+		fail_state = swapBagInBag;
+		return false;
+	}
+	if (
+		destination_item_instance && destination_item_instance->IsNoneEmptyContainer() &&
+		source_slot > invslot::EQUIPMENT_END && !SupportsContainers(source_slot)
+	) {
+		fail_state = swapBagInBag;
+		return false;
+	}
+
 	if (source_item_instance) {
 		if (!source_item_instance->IsSlotAllowed(destination_slot)) {
 			fail_state = swapNotAllowed;

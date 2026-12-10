@@ -2099,6 +2099,8 @@ bool Client::SwapItem(MoveItem_Struct* move_in) {
 				fail_message = "Your class, deity and/or race may not equip that item.";
 			else if (fail_state == EQ::InventoryProfile::swapLevel)
 				fail_message = "You are not sufficient level to use this item.";
+			else if (fail_state == EQ::InventoryProfile::swapBagInBag)
+				fail_message = "A container holding items can't go inside another container.";
 
 			if (fail_message)
 				Message(Chat::Red, "%s", fail_message);

@@ -44,6 +44,7 @@
 
 #include "fmt/format.h"
 #include <algorithm>
+#include <set>
 
 SharedDatabase::SharedDatabase()
 : Database()
@@ -167,16 +168,41 @@ bool SharedDatabase::SaveCursor(
 		)
 	);
 
+	// the first item is saved in the cursor slot, and a bag there saves its contents in the cursor bag slots
+	// (CURSOR_BAG_BEGIN + its slot); the items queued behind it take the cursor bag slots its contents leave free.
+	// (They took CURSOR_BAG_BEGIN + 1, + 2, ... whatever the bag held there: REPLACE overwrote the bag's things in
+	// the database, and they were gone at the next load. The load puts every cursor bag slot back on the queue.)
+	std::set<int16> taken;
 	int16 i = EQ::invbag::CURSOR_BAG_BEGIN;
-	for (auto& it = start; it != end; ++it, i++) {
+	bool first = true;
+	for (auto& it = start; it != end; ++it) {
+		const EQ::ItemInstance* inst = *it;
+		if (first) {
+			first = false;
+			if (inst && inst->IsClassBag()) {
+				for (int16 sub = EQ::invbag::SLOT_BEGIN; sub < inst->GetItem()->BagSlots && sub <= EQ::invbag::SLOT_END; sub++) {
+					if (inst->GetItem(sub)) {
+						taken.insert(EQ::InventoryProfile::CalcSlotId(EQ::invslot::slotCursor, sub));
+					}
+				}
+			}
+			if (!SaveInventory(char_id, inst, EQ::invslot::slotCursor)) {
+				return false;
+			}
+			continue;
+		}
+
+		do {
+			i++;
+		} while (taken.count(i) && i <= EQ::invbag::CURSOR_BAG_END);
+
 		// shouldn't be anything in the queue that indexes this high
 		if (i > EQ::invbag::CURSOR_BAG_END) {
+			LogError("Cursor queue of character [{}] too long to save: the rest is not saved", char_id);
 			break;
 		}
 
-		const EQ::ItemInstance* inst = *it;
-		const int16 use_slot = i == EQ::invbag::CURSOR_BAG_BEGIN ? EQ::invslot::slotCursor : i;
-		if (!SaveInventory(char_id, inst, use_slot)) {
+		if (!SaveInventory(char_id, inst, i)) {
 			return false;
 		}
 	}
