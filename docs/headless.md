@@ -362,7 +362,9 @@ side files by themselves when the files change: a zone looks every 10 seconds an
 change has stayed the same for one look. Installing a navmesh needs no zone restart.
 
 A route keeps round mobs on the way that would aggro the character, and searches up to 65,535
-navmesh nodes, so long routes across big zones are found.
+navmesh nodes, so long routes across big zones are found. When the way round them is more than 1.5
+times the way past them plus 300 units, it goes past them instead (the Grey's crater: round 120-150
+mobs was 4,000-7,500 units against 2,500).
 
 **Lava** costs a headless route `LavaCost` a unit (100, scaled by the zone's lava damage) against 1
 for floor, so lava is crossed only where there is no other way; a random spot to go to is never in

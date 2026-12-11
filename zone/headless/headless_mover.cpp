@@ -161,6 +161,12 @@ namespace {
 	constexpr float  THREAT_REACH        = 300.0f;
 	constexpr float  THREAT_MARGIN       = 15.0f;
 	constexpr float  BOAT_MARGIN         = 12.0f;   // round a boat's box this far past its corners
+	// ... unless the way round is much longer than the way past them: then past them (the runner has weighed what's on the way and
+	// fights it). The Grey's every way to Ssraeshza went round 120-150 mobs, 4,000-7,500 units against 2,500 straight, planned again
+	// round them after each fight: 40 minutes circling the crater's rim and "not there after 40 minutes", 4-10 journeys a day on
+	// every server (thedeep, ssratemple: 10 Dec)
+	constexpr float  DETOUR_RATIO        = 1.5f;
+	constexpr float  DETOUR_SLACK        = 300.0f;
 
 	float Flat(const glm::vec3 &a, const glm::vec3 &b)
 	{
@@ -241,6 +247,29 @@ bool HeadlessMover::PlanRoute(const glm::vec3 &start, const glm::vec3 &destinati
 			route.clear();
 		}
 		const bool walkable = !route.empty() && !stuck && !partial;
+		if (mobs && walkable) {
+			// the way past them (the boats still kept round): the way round is taken only when it isn't far longer
+			const std::vector<glm::vec4> boats(threats.begin() + mobs, threats.end());
+			bool straight_partial = false;
+			bool straight_stuck   = false;
+			auto straight = boats.empty() ? zone->HeadlessPathing()->FindRoute(start, destination, straight_partial, straight_stuck, MOVER_FLAGS)
+				: zone->HeadlessPathing()->FindRouteAvoiding(start, destination, straight_partial, straight_stuck, MOVER_FLAGS, boats);
+			float past = 0.0f;
+			const glm::vec3 *prev = nullptr;
+			for (auto &node : straight) {
+				if (prev) {
+					past += glm::length(node.pos - *prev);
+				}
+				prev = &node.pos;
+			}
+			if (straight.size() >= 2 && !straight_partial && !straight_stuck && past > 0.0f && direct > past * DETOUR_RATIO + DETOUR_SLACK) {
+				Client *me = m_stream->GetClient();
+				LogHeadlessClient("[{}] the way round [{}] mobs is [{:.0f}] units against [{:.0f}] past them: past them instead",
+					me ? me->GetCleanName() : "?", mobs, direct, past);
+				m_avoid = false;
+				return PlanRoute(start, destination, through_zone_lines);
+			}
+		}
 		bool via_lift = false;
 		if (!through_zone_lines && std::fabs(destination.z - start.z) >= LIFT_MIN_CLIMB) {
 			via_lift = PlanWithLift(start, destination, walkable ? direct : -1.0f);
