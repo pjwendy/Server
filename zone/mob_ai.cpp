@@ -952,10 +952,22 @@ void Mob::ProcessForcedMovement()
 		} else if (--ForcedMovement) {
 			if (normal.z < -0.15f) // prevent too much wall climbing. ex. OMM's room in anguish
 				normal.z = 0.0f;
+			// a ceiling's normal (0, 0, -1) is zero once its z is taken off, and glm::proj divides by its length: the push went nan and the
+			// next pass teleported the mob there (eq1's Innoruuk and her Knockback proc, 10 Dec: the boss, the Evangelist and the bots she hit
+			// lost their positions). Nothing left to slide along: give up the push
+			if (glm::dot(normal, normal) < 1e-6f) {
+				ForcedMovement = 0;
+				m_Delta = glm::vec4();
+				return;
+			}
 			auto proj = glm::proj(static_cast<glm::vec3>(m_Delta), normal);
 			m_Delta.x -= proj.x;
 			m_Delta.y -= proj.y;
 			m_Delta.z -= proj.z;
+			if (!std::isfinite(m_Delta.x) || !std::isfinite(m_Delta.y) || !std::isfinite(m_Delta.z)) {
+				ForcedMovement = 0;
+				m_Delta = glm::vec4();
+			}
 		} else {
 			m_Delta = glm::vec4(); // well, we failed to find a spot to be forced to, lets give up
 		}
