@@ -55,6 +55,7 @@ at the next merge:
 | #5136 | Quest API (Perl): a group's `GetMember` returns only clients. |
 | [8d10238](https://github.com/pjwendy/Server/commit/8d10238db) | Merchants: a purchase refused for no room gives the price back (the coin was taken before the room check and the item destroyed). |
 | [fca20f5](https://github.com/pjwendy/Server/commit/fca20f55c) | Inventory: a bag holding items can't be moved into another bag's slot (its contents lived only in the zone's memory and were lost at the next zone, login or death); the cursor queue's items no longer overwrite, in the database, what a bag on the cursor holds. |
+| [f9186cd](https://github.com/pjwendy/Server/commit/f9186cd) | Mobs: a knockback against a ceiling no longer pushes the mob to an invalid (NaN) position; the push is dropped instead. |
 
 ## Bots
 
