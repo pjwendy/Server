@@ -110,6 +110,7 @@ For every player's bots, not only headless characters'. The commands and behavio
 | [53a4f5c](https://github.com/pjwendy/Server/commit/53a4f5cb7) | `Client::StageParcelPlatinum`: platinum moved from the purse into the parcel window, as the client's coin move does, for a headless character's money parcel. |
 | [3abdb60](https://github.com/pjwendy/Server/commit/3abdb601f) | A headless character's corpse is consented to its guild when it is made (`HeadlessClients:ConsentGuildCorpses`). |
 | [3240ec2](https://github.com/pjwendy/Server/commit/3240ec293) | `Object::IsGroundSpawnUp`, for the module's pick-up of a ground spawn by item id (`ClickObjectCommand.item_id`). |
+| [a726a47](https://github.com/pjwendy/Server/commit/a726a473f) | The module's pick pockets (`AbilityCommand` 48, `PickPocketEvent`) and guildmaster training (`TrainSkillCommand`), for the rogues' epic parchments: they inject the client's own packets (`OP_PickPocket`, `OP_GMTraining`/`OP_GMTrainSkill`/`OP_GMEndTraining`), so upstream's handlers and rules (`Character:UseStackablePickPocketing`, the skill caps) decide; nothing outside `zone/headless/` and the `.proto` changed. |
 
 ## Build
 
