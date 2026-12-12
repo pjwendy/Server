@@ -37,6 +37,7 @@ Every frame is a 4-byte big-endian length, then the protobuf message. The progra
 - [MoveItemCommand](#moveitemcommand)
 - [ScribeCommand](#scribecommand)
 - [AbilityCommand](#abilitycommand)
+- [TrainSkillCommand](#trainskillcommand)
 - [PetCommand](#petcommand)
 - [DisciplineCommand](#disciplinecommand)
 - [UseItemCommand](#useitemcommand)
@@ -76,6 +77,7 @@ Every frame is a 4-byte big-endian length, then the protobuf message. The progra
 - [Parcel](#parcel)
 - [DeathEvent](#deathevent)
 - [GameEvent](#gameevent)
+- [PickPocketEvent](#pickpocketevent)
 - [SkillEvent](#skillevent)
 - [Goodbye](#goodbye)
 - [ClientFrame](#clientframe)
@@ -385,11 +387,21 @@ scribe the spell scroll on the cursor into the spellbook (book_slot: a free page
 
 ### AbilityCommand
 
-a combat ability, as the client's ability buttons send it. skill_id is EQ's skill number: on the target, kick (30), bash (10), backstab (8), the monk strikes (flying kick 26, round kick 38, tiger claw 52, eagle strike 23, dragon punch / tail rake 21), frenzy (74), intimidation (71), taunt (73); on yourself, sneak (42), hide (29), feign death (25). The server applies its own checks and timers.
+a combat ability, as the client's ability buttons send it. skill_id is EQ's skill number: on the target, kick (30), bash (10), backstab (8), the monk strikes (flying kick 26, round kick 38, tiger claw 52, eagle strike 23, dragon punch / tail rake 21), frenzy (74), intimidation (71), taunt (73); on yourself, sneak (42), hide (29), feign death (25); pick pockets (48) on the target, as the client's Pick Pockets button (OP_PickPocket: the server's skill, reuse, range and body type checks; the answer is a PickPocketEvent). The server applies its own checks and timers.
 
 | Field | Type | # | Notes |
 |---|---|---|---|
 | `skill_id` | uint32 | 1 |  |
+
+### TrainSkillCommand
+
+train a skill at your class's guildmaster, as the client's training window: opened on npc_id (stand within reach of it), the skill (skill_id: EQ's skill number) trained `times` times (a practice point and some coin each; a skill never had starts at its first value), the window closed. The server checks the trainer, the class, the points and the caps; the skill's new value is in a SkillEvent.
+
+| Field | Type | # | Notes |
+|---|---|---|---|
+| `npc_id` | uint32 | 1 |  |
+| `skill_id` | uint32 | 2 |  |
+| `times` | uint32 | 3 |  |
 
 ### PetCommand
 
@@ -632,6 +644,7 @@ Which NPCs are spawned in a zone right now (instance 0), by name: read-only, any
 | `recover_corpses` | [RecoverCorpsesCommand](#recovercorpsescommand) | 44 | (one of `action`) |
 | `drive` | [DriveCommand](#drivecommand) | 45 | (one of `action`) |
 | `spawn_query` | [SpawnQueryCommand](#spawnquerycommand) | 46 | (one of `action`) |
+| `train_skill` | [TrainSkillCommand](#trainskillcommand) | 47 | (one of `action`) |
 
 ### CommandResult
 
@@ -805,6 +818,20 @@ a parcel waiting at the parcel merchants (ParcelRetrieveCommand takes slot and i
 | `death` | [DeathEvent](#deathevent) | 7 | (one of `event`) ours; the server then sends us to our bind point (a zone change) |
 | `merchant` | [MerchantEvent](#merchantevent) | 8 | (one of `event`) |
 | `skill` | [SkillEvent](#skillevent) | 9 | (one of `event`) a skill (or language) went up: the client prints "You have become better at ..." |
+| `pickpocket` | [PickPocketEvent](#pickpocketevent) | 10 | (one of `event`) the answer to a pick pockets (AbilityCommand 48) |
+
+### PickPocketEvent
+
+what a pick pockets came to (the server's OP_PickPocket answer): an item (in the first free bag slot, as the server puts it; an inventory frame follows), coin (in the purse), or nothing. caught: the victim noticed ("Stop thief!") and has us on its hate list
+
+| Field | Type | # | Notes |
+|---|---|---|---|
+| `spawn_id` | uint32 | 1 | the victim |
+| `result` | uint32 | 2 | 0 nothing, 1 platinum, 2 gold, 3 silver, 4 copper, 5 an item |
+| `coin` | uint32 | 3 | how many of that coin |
+| `item` | string | 4 | the item's name, for 5 |
+| `skill` | uint32 | 5 | our Pick Pockets skill |
+| `caught` | bool | 6 |  |
 
 ### SkillEvent
 

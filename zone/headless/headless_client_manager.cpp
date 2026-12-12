@@ -178,7 +178,10 @@ namespace {
 			case eqheadless::Command::kParcelRetrieve: case eqheadless::Command::kGive: case eqheadless::Command::kClickObject:
 			case eqheadless::Command::kCloseObject: case eqheadless::Command::kCombine: case eqheadless::Command::kCoin:
 			case eqheadless::Command::kAugment: case eqheadless::Command::kCorpseDrag: case eqheadless::Command::kRecoverCorpses:
+			case eqheadless::Command::kTrainSkill:
 				return true;
+			case eqheadless::Command::kAbility:
+				return cmd.ability().skill_id() == EQ::skills::SkillPickPockets; // (an item or coin from the victim)
 			default:
 				return false;
 		}
@@ -1694,6 +1697,24 @@ std::string HeadlessClientManager::Execute(const std::string &session_id, Sessio
 					stream->Inject(app);
 					return "";
 				}
+				case EQ::skills::SkillPickPockets: {
+					// the Pick Pockets button: OP_PickPocket on the target (Client::Handle_OP_PickPocket makes the reuse, range, pet, client
+					// and body type checks, NPC::PickPocket the level, the notice and the roll; its answer, OP_PickPocket back, is a
+					// PickPocketEvent in OnOutgoing). The handler says nothing at all to a character without the skill: told here instead
+					if (!me->GetTarget()) {
+						return "no target";
+					}
+					if (!me->HasSkill(EQ::skills::SkillPickPockets)) {
+						return "no Pick Pockets skill (trained at the class's guildmaster: train_skill)";
+					}
+					auto app = new EQApplicationPacket(OP_PickPocket, sizeof(PickPocket_Struct));
+					auto *pp = reinterpret_cast<PickPocket_Struct *>(app->pBuffer);
+					pp->to      = me->GetTarget()->GetID();
+					pp->from    = me->GetID();
+					pp->myskill = me->GetSkill(EQ::skills::SkillPickPockets);
+					stream->Inject(app);
+					return "";
+				}
 				case EQ::skills::SkillBackstab:
 				case EQ::skills::SkillBash:
 				case EQ::skills::SkillKick:
@@ -1718,6 +1739,44 @@ std::string HeadlessClientManager::Execute(const std::string &session_id, Sessio
 				default:
 					return fmt::format("skill {} isn't an ability that can be used this way", skill);
 			}
+		}
+		case eqheadless::Command::kTrainSkill: {
+			// the guildmaster's training window: opened (OP_GMTraining), the skill trained (OP_GMTrainSkill, a practice point a time),
+			// closed (OP_GMEndTraining). Client::OPGMTrainSkill checks the trainer, our class, the reach, the points and the caps
+			const auto &t = cmd.train_skill();
+			Mob *npc = entity_list.GetMob(t.npc_id());
+			if (!npc || !npc->IsNPC() || npc->GetClass() < Class::WarriorGM || npc->GetClass() > Class::BerserkerGM) {
+				return "not a guildmaster";
+			}
+			if (t.skill_id() > EQ::skills::HIGHEST_SKILL) {
+				return "no such skill";
+			}
+			if (DistanceSquared(me->GetPosition(), npc->GetPosition()) > USE_NPC_RANGE2) {
+				return "too far from the guildmaster";
+			}
+			if (!me->GetPP().points) {
+				return "no practice points";
+			}
+			auto open = new EQApplicationPacket(OP_GMTraining, sizeof(GMTrainee_Struct));
+			auto *gt  = reinterpret_cast<GMTrainee_Struct *>(open->pBuffer);
+			gt->npcid    = npc->GetID();
+			gt->playerid = me->GetID();
+			stream->Inject(open);
+			const uint32 times = std::max<uint32>(1, std::min<uint32>(t.times(), 50));
+			for (uint32 i = 0; i < times; ++i) {
+				auto train = new EQApplicationPacket(OP_GMTrainSkill, sizeof(GMSkillChange_Struct));
+				auto *gs   = reinterpret_cast<GMSkillChange_Struct *>(train->pBuffer);
+				gs->npcid     = static_cast<uint16>(npc->GetID());
+				gs->skillbank = 0;
+				gs->skill_id  = static_cast<uint16>(t.skill_id());
+				stream->Inject(train);
+			}
+			auto close = new EQApplicationPacket(OP_GMEndTraining, sizeof(GMTrainEnd_Struct));
+			auto *ge   = reinterpret_cast<GMTrainEnd_Struct *>(close->pBuffer);
+			ge->npcid    = npc->GetID();
+			ge->playerid = me->GetID();
+			stream->Inject(close);
+			return "";
 		}
 		case eqheadless::Command::kPet: {
 			// as /pet and the pet window (attack goes for our target)
@@ -2539,6 +2598,24 @@ void HeadlessClientManager::OnOutgoing(const std::string &session_id, const EQAp
 			} else {
 				msg->set_text(fmt::format("{} tries to hit {}, but misses!", a, b));
 			}
+			break;
+		}
+		case OP_PickPocket: {
+			// the answer to our pick pockets (Client::SendPickPocketResponse): what came of it; caught when the victim now hates us
+			// (NPC::PickPocket's "Stop thief!" puts us on its hate list before it answers)
+			Client *me = it->second.stream->GetClient();
+			if (!me || app->size < sizeof(sPickPocket_Struct)) {
+				return;
+			}
+			auto *pr = reinterpret_cast<const sPickPocket_Struct *>(app->pBuffer);
+			auto *ev = frame.mutable_event()->mutable_pickpocket();
+			ev->set_spawn_id(pr->to);
+			ev->set_result(pr->type);
+			ev->set_coin(pr->coin);
+			ev->set_item(std::string(pr->itemname, strnlen(pr->itemname, sizeof(pr->itemname))));
+			ev->set_skill(pr->myskill);
+			Mob *victim = entity_list.GetMob(pr->to);
+			ev->set_caught(victim && victim->IsNPC() && victim->CastToNPC()->IsOnHatelist(me));
 			break;
 		}
 		case OP_SimpleMessage: {
