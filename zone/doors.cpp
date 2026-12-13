@@ -498,7 +498,10 @@ void Doors::HandleClick(Client *sender, uint8 trigger)
 			m_close_timer.Start();
 		}
 
-		if (!HasDestinationZone()) {
+		// only a teleporter (open types 57 and 58, below) stays "shut" for its destination: other doors with one in the table (263 in
+		// ProjectEQ's data: Veeshan's Peak's drawbridges VEDRAWBR101 carry 'swampofnohope') moved for every client but never counted
+		// as open, so the close timer never shut them and anything waiting for them to open (the headless mover) waited forever
+		if (!HasDestinationZone() || !EQ::ValueWithin(m_open_type, 57, 58)) {
 			SetOpenState(true);
 		}
 	}
