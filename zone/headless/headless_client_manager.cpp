@@ -762,11 +762,20 @@ std::string HeadlessClientManager::Execute(const std::string &session_id, Sessio
 				if (length >= 0.0f) {
 					const auto &pts = session.mover->CheckedPath();
 					const size_t step = std::max<size_t>(1, (pts.size() + 119) / 120);
+					// every step-th point, and always the last: where the walk ends is what the runner reads (raid._safe_spot: within 15 of
+					// the spot). Thinned without it, a long route's last point sent fell up to a step short, and Faydedar's staging shore in
+					// Timorous Deep, a 9,500-unit walk with a swim, was refused "no safe floor" on eq1 and eq3 (13 Dec 2026)
 					for (size_t i = 0; i < pts.size(); i += step) {
 						auto *pt = move->add_path();
 						pt->set_x(pts[i].x);
 						pt->set_y(pts[i].y);
 						pt->set_z(pts[i].z);
+					}
+					if (!pts.empty() && (pts.size() - 1) % step != 0) {
+						auto *pt = move->add_path();
+						pt->set_x(pts.back().x);
+						pt->set_y(pts.back().y);
+						pt->set_z(pts.back().z);
 					}
 				}
 				SendFrame(session_id, frame);
@@ -1291,6 +1300,12 @@ std::string HeadlessClientManager::Execute(const std::string &session_id, Sessio
 						pt->set_x(pts[i].x);
 						pt->set_y(pts[i].y);
 						pt->set_z(pts[i].z);
+					}
+					if (!pts.empty() && (pts.size() - 1) % step != 0) { // (and always the last, as the move_to plan above)
+						auto *pt = move->add_path();
+						pt->set_x(pts.back().x);
+						pt->set_y(pts.back().y);
+						pt->set_z(pts.back().z);
 					}
 				}
 				SendFrame(session_id, frame);
