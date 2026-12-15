@@ -1621,14 +1621,16 @@ void HeadlessMover::DriveTick()
 		m_airborne = false;
 		m_vz       = 0.0f;
 	}
-	// the floor under a point, from just above its height (the character's z is its feet plus its z offset, as GetFixedZ has it);
-	// BEST_Z_INVALID where the map has none
+	// the floor under a point, looked for from 5 above the character's height (its feet plus its z offset), as GetFixedZ does: a step up
+	// to about the offset plus 5 is found, and a low room's ceiling isn't (looked for from the height plus a step, eq3's qeynos2 15 Dec:
+	// the beams over Svena Ironforge's shop counted as a wall's foot, and the drive went nowhere in any direction); BEST_Z_INVALID where
+	// the map has none
 	const float zoff     = me->GetZOffset();
 	auto        floor_at = [&](float x, float y, float z) -> float {
 		if (!zone || !zone->zonemap) {
 			return BEST_Z_INVALID;
 		}
-		glm::vec3   from(x, y, z - zoff / 2.0f + 5.0f);
+		glm::vec3   from(x, y, z + 5.0f);
 		const float f = zone->zonemap->FindBestZ(from, nullptr);
 		return f <= BEST_Z_INVALID + 1.0f ? BEST_Z_INVALID : f + zoff;
 	};
@@ -1658,7 +1660,7 @@ void HeadlessMover::DriveTick()
 		glm::vec3 step(m_pos.x + dir.x * speed * dt, m_pos.y + dir.y * speed * dt, m_pos.z);
 		bool      blocked = !clear(m_pos, step);
 		if (!blocked) {
-			const float floor = floor_at(step.x, step.y, m_pos.z + DRIVE_STEP_UP);
+			const float floor = floor_at(step.x, step.y, m_pos.z);
 			if (floor != BEST_Z_INVALID && floor - m_pos.z > DRIVE_STEP_UP) {
 				blocked = true; // (a wall's foot higher than a step: no climbing walls)
 			}
@@ -1725,7 +1727,8 @@ void HeadlessMover::DriveTick()
 			m_vz = 0.0f;
 		}
 		const float floor = floor_at(to.x, to.y, std::max(next.z, to.z));
-		if (floor != BEST_Z_INVALID && to.z <= floor) {
+		// (a floor at most a little over where we were: the top of a low ceiling just over the head isn't landed on)
+		if (floor != BEST_Z_INVALID && to.z <= floor && floor <= std::max(next.z, to.z) + 1.0f) {
 			to.z       = floor; // landed
 			m_airborne = false;
 			m_vz       = 0.0f;
