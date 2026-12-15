@@ -2157,6 +2157,9 @@ void HeadlessClientManager::OnOutgoing(const std::string &session_id, const EQAp
 				return;
 			}
 			if (rq->zone_id == zone->GetZoneID() && rq->instance_id == zone->GetInstanceID()) {
+				// (a move within the zone after a zone change asked for: the server keeps only the newest, so the other isn't made)
+				it->second.zone_request_pending = false;
+				it->second.zone_request_timer.reset();
 				if (it->second.mover) {
 					it->second.mover->Place(glm::vec3(rq->x, rq->y, rq->z), rq->heading);
 				}
@@ -2176,12 +2179,16 @@ void HeadlessClientManager::OnOutgoing(const std::string &session_id, const EQAp
 			// event_enter_zone moving us on, e.g. the Commonlands to East Commonlands), the server
 			// would drop it, leaving its summon pending: wait until we're in, as a client finishes
 			// loading the zone before it can zone again
+			// Answered a moment later, not at once, and only the newest of the requests made by then: the server keeps one zone
+			// change pending (MovePC's zonesummon), the newest, as a client acts on the last it was sent. Two in a row (guildhall's
+			// player.lua sends a guildless character to the Guild Lobby and then, no return between, to a guild hall instance;
+			// eq3, 15 Dec) were each answered: the first, no longer the pending one, was refused as unsolicited and reset the zone
+			// mode, the second then cancelled as a zone line into this zone, and the character was put back in the zone, where
+			// its entry script ran again: Turo zoned into the guild hall five times a second for 37 seconds
 			it->second.zone_request         = *rq;
 			it->second.zone_request_pending = true;
 			it->second.zone_request_tries   = 0;
-			if (!AnswerZoneRequest(session_id)) {
-				AnswerZoneRequestSoon(session_id, 250, 120); // once we're in (30 seconds at most)
-			}
+			AnswerZoneRequestSoon(session_id, 50, 600); // (the next request replaces the timer; once we're in, 30 seconds at most)
 			return;
 		}
 		case OP_ZonePlayerToBind: {

@@ -85,6 +85,9 @@ The character appears in the zone with `AI` after its name. If the connection is
   character, applies the limits, asks the character's zone to spawn it, and relays frames between
   the program and the zone. When the character zones, world performs the handoff as it does for a
   real client. The program's connection stays open throughout and it sees a zone change.
+  When the server moves the character on (a summon, a port, a zone's entry script), the character answers
+  a moment later, and only the newest move: the server keeps one zone change pending, the latest, so two
+  in a row (the guild hall's script) are one zone change, not two that cancel each other.
 - **zone** creates the character as a `Client` whose network stream is a stub (`NullStream`). The
   stub replays the client's half of the zone-in handshake in memory, so the character enters
   through the server's own code. From then on it is in `entity_list` like any player.
