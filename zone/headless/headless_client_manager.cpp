@@ -65,6 +65,8 @@ namespace {
 	constexpr uint64 HOLD_TICK_MS        = 1000;  // a held session looks for new fights this often
 	constexpr int    HOLD_STUN_MS        = 30000; // a hold's stun, renewed every tick: it wears off by itself if the hold is lost
 	constexpr uint64 MOVEMENT_HISTORY_MS = 1000;
+	constexpr float  DRIVE_ZONE_POINT_R  = 10.0f; // a drive this near a zone point's spot (level with it) is in its zone line
+	constexpr float  DRIVE_ZONE_POINT_DZ = 15.0f;
 	// smaller position changes aren't worth a delta
 	constexpr float  MOVE_EPSILON        = 0.25f;
 	// the client takes a few seconds to memorise a spell (an approximation; it varies a little)
@@ -2812,6 +2814,29 @@ void HeadlessClientManager::ReportSpawned(const std::string &session_id, uint32 
 		s->second.zone_line_to = best->target_zone_id;
 		RequestZoneLine(session_id, s->second, where);
 		s->second.zone_line_to = 0;
+	});
+
+	// a zone point with a known spot (no wildcard coordinate, or one ZoneLineSpots places) is a zone line within DRIVE_ZONE_POINT_R of
+	// it, level with it, for a drive where the water map has no zone line
+	session.mover->AtZonePoint([this, session_id](const glm::vec3 &at) {
+		auto s = m_sessions.find(session_id);
+		if (s == m_sessions.end() || !s->second.stream || !s->second.stream->GetClient()) {
+			return false;
+		}
+		const auto &spots = ZoneLineSpots();
+		for (ZonePoint *zp : UsableZonePoints(s->second.stream->GetClient())) {
+			if (!spots.count(zp->number) && (Wild(zp->x) || Wild(zp->y) || Wild(zp->z))) {
+				continue;
+			}
+			if (zp->target_zone_id == zone->GetZoneID() || (zp->x == 0.0f && zp->y == 0.0f && zp->z == 0.0f && !spots.count(zp->number))) {
+				continue; // (the zone's own points, qeynos2's three at 0, 0, 0 for its succor and gates: not lines a drive walks into)
+			}
+			const glm::vec3 spot = ZonePointSpot(zp, at);
+			if (glm::length(glm::vec2(spot.x - at.x, spot.y - at.y)) <= DRIVE_ZONE_POINT_R && std::fabs(spot.z - at.z) <= DRIVE_ZONE_POINT_DZ) {
+				return true;
+			}
+		}
+		return false;
 	});
 
 	// the real client reports its recent movement every second (OP_FloatListThing); without

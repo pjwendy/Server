@@ -85,6 +85,8 @@ public:
 	std::string Drive(float forward, float strafe, float turn, bool walk, float up = 0.0f, bool jump = false, float heading = -1.0f);
 	// a drive walked into a zone line: the manager asks to zone through it, as the client does (where: inside the line)
 	void OnDriveZoneLine(std::function<void(const glm::vec3 &)> cb) { m_on_drive_zone_line = std::move(cb); }
+	// where the water map has no zone line, a zone point's own spot is one (the manager knows them: ZonePointSpot)
+	void AtZonePoint(std::function<bool(const glm::vec3 &)> at) { m_at_zone_point = std::move(at); }
 	bool Driving() const { return m_driving; }
 	bool Moving() const { return m_moving; }
 	// where the last walk found the navmesh wanting: why it failed, or a gap it went round (for
@@ -256,6 +258,7 @@ private:
 	bool                   m_airborne      = false; // off the floor and not floating: a jump or a fall, under gravity
 	float                  m_vz            = 0.0f;  // ... its speed up (units a second)
 	std::function<void(const glm::vec3 &)> m_on_drive_zone_line;
+	std::function<bool(const glm::vec3 &)> m_at_zone_point;
 	void                   DriveTick();
 	bool                   Floating(Client *me, const glm::vec3 &at) const; // in water, levitating or flying: no gravity, up and down
 	void                   EndDrive();

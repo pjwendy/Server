@@ -1745,7 +1745,12 @@ void HeadlessMover::DriveTick()
 		moved = true;
 	}
 	// a zone line: the client notices it and asks to zone through it; so does a drive (the manager asks, the nearest zone point's zone)
-	if (moved && zone && zone->HasWaterMap() && zone->watermap->InZoneLine(next) && !zone->watermap->InZoneLine(m_pos)) {
+	// (the water map's regions; where they have none, as qeynos2's gate to South Qeynos on eq3 15 Dec, a zone point's spot as the walks
+	// use it: the drive passed through it and nothing happened)
+	auto in_line = [&](const glm::vec3 &at) {
+		return (zone && zone->HasWaterMap() && zone->watermap->InZoneLine(at)) || (m_at_zone_point && m_at_zone_point(at));
+	};
+	if (moved && in_line(next) && !in_line(m_pos)) {
 		LogHeadlessClient("[{}] drove into a zone line at [{:.1f}, {:.1f}, {:.1f}]", me->GetCleanName(), next.x, next.y, next.z);
 		m_pos = next;
 		SendUpdate(m_pos, m_drive_heading, 0);
