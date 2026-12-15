@@ -227,7 +227,7 @@ Walk to a point along the zone's navmesh at the character's legal run speed, sen
 
 ### DriveCommand
 
-Move as the client does from its keyboard (the operator's GM control, 6 Dec): forward -1..1 (back is at half speed), strafe -1..1 (right positive), turn -1..1 (right positive), walk instead of run. Held until the next DriveCommand, or for DRIVE_HOLD_MS without one (a lost controller stops): send it on every change and about twice a second while a key is down. All zero stops. The character keeps to the floor and is stopped by walls and by zone lines; a MoveTo or Stop ends it. No doors, swimming or jumping yet.
+Move as the client does from its keyboard (the operator's GM control, 6 Dec): forward -1..1 (back is at half speed), strafe -1..1 (right positive), turn -1..1 (right positive), walk instead of run. Held until the next DriveCommand, or for DRIVE_HOLD_MS without one (a lost controller stops): send it on every change and about twice a second while a key is down. All zero stops. The character keeps to the floor and is stopped by walls (no climbing: a step up of a stair's height at most); gravity takes it off a ledge, as the client's falls. A zone line walked into zones it, as the client's does (the nearest zone point's zone; the server checks it). up -1..1: swim up or down in water, rise or sink while levitating or flying (#fly); nothing on the ground. jump: one jump of the client's height (HeadlessClients:JumpHeight), from the floor only, its endurance taken as for a client's (OP_Jump). set_heading: turn to heading (0-512, the mouse look) as well. A MoveTo or Stop ends it.
 
 | Field | Type | # | Notes |
 |---|---|---|---|
@@ -235,6 +235,10 @@ Move as the client does from its keyboard (the operator's GM control, 6 Dec): fo
 | `strafe` | float | 2 |  |
 | `turn` | float | 3 |  |
 | `walk` | bool | 4 |  |
+| `up` | float | 5 |  |
+| `jump` | bool | 6 |  |
+| `set_heading` | bool | 7 |  |
+| `heading` | float | 8 |  |
 
 ### InviteCommand
 

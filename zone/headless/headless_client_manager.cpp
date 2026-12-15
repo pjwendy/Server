@@ -791,7 +791,7 @@ std::string HeadlessClientManager::Execute(const std::string &session_id, Sessio
 				return "character is not ready to move";
 			}
 			const auto &d = cmd.drive();
-			return session.mover->Drive(d.forward(), d.strafe(), d.turn(), d.walk());
+			return session.mover->Drive(d.forward(), d.strafe(), d.turn(), d.walk(), d.up(), d.jump(), d.set_heading() ? d.heading() : -1.0f);
 		}
 		case eqheadless::Command::kStop: {
 			if (session.mover) {
@@ -2785,6 +2785,34 @@ void HeadlessClientManager::ReportSpawned(const std::string &session_id, uint32 
 			}
 		}
 	);
+
+	// a drive into a zone line zones, as the client's keys do: the nearest zone point this client can use names the zone (the server checks
+	// it against its own zone points, as for a client)
+	session.mover->OnDriveZoneLine([this, session_id](const glm::vec3 &where) {
+		auto s = m_sessions.find(session_id);
+		if (s == m_sessions.end() || !s->second.stream || !s->second.stream->GetClient()) {
+			return;
+		}
+		Client    *me   = s->second.stream->GetClient();
+		ZonePoint *best = nullptr;
+		float      dist = 0.0f;
+		for (ZonePoint *zp : UsableZonePoints(me)) {
+			const float d = glm::length(ZonePointSpot(zp, where) - where);
+			if (!best || d < dist) {
+				best = zp;
+				dist = d;
+			}
+		}
+		if (!best) {
+			LogHeadlessClient("[{}] drove into a zone line with no zone point to go by", me->GetCleanName());
+			return;
+		}
+		LogHeadlessClient("[{}] driving through the zone line to [{}] (zone point [{}], [{:.0f}] away)", me->GetCleanName(),
+			ShortName(best->target_zone_id), best->number, dist);
+		s->second.zone_line_to = best->target_zone_id;
+		RequestZoneLine(session_id, s->second, where);
+		s->second.zone_line_to = 0;
+	});
 
 	// the real client reports its recent movement every second (OP_FloatListThing); without
 	// it cheat detection flags a moving character as MQGhost after 70s

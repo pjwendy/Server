@@ -54,7 +54,10 @@ namespace {
 	constexpr uint64 DRIVE_HOLD_MS  = 1500;   // a DriveCommand holds this long without the next (the controller sends one twice a second)
 	constexpr float  DRIVE_TURN     = 160.0f; // heading units (512 a turn) a second at full turn: about the client's
 	constexpr float  DRIVE_BACK     = 0.5f;   // backing up goes at half speed, as the client's
-	constexpr float  DRIVE_STEP_UP  = 8.0f;   // the highest step up a drive takes in one go (a stair); falls are taken
+	constexpr float  DRIVE_STEP_UP  = 8.0f;   // the highest step up a drive takes in one go (a stair); a drop deeper than it is a fall
+	constexpr float  DRIVE_GRAVITY  = 100.0f; // units a second each second, a jump and a fall (the client's 4.8-unit jump lasts about 0.6 s)
+	constexpr float  DRIVE_FALL_MAX = 160.0f; // the fastest fall, units a second
+	constexpr float  DRIVE_UP_SHARE = 0.6f;   // up and down (swimming, levitating, flying) at this share of the speed
 	constexpr uint64 CATCH_UP_TICKS = 5;    // a late tick moves us for the time since the last one, at most this many ticks' worth
 	constexpr uint64 LATE_LOG_MS    = 60000; // late ticks reported at most this often
 	// mob movement uses frame_time * speed * 0.4 * 1.45 (mob_movement_manager.cpp); match it
@@ -1515,7 +1518,7 @@ void HeadlessMover::Face(float heading)
 	SendUpdate(glm::vec3(me->GetX(), me->GetY(), me->GetZ()), heading, 0);
 }
 
-std::string HeadlessMover::Drive(float forward, float strafe, float turn, bool walk)
+std::string HeadlessMover::Drive(float forward, float strafe, float turn, bool walk, float up, bool jump, float heading)
 {
 	Client *me = m_stream->GetClient();
 	if (!me || !me->Connected()) {
@@ -1527,13 +1530,23 @@ std::string HeadlessMover::Drive(float forward, float strafe, float turn, bool w
 	m_drive_forward = std::clamp(forward, -1.0f, 1.0f);
 	m_drive_strafe  = std::clamp(strafe, -1.0f, 1.0f);
 	m_drive_turn    = std::clamp(turn, -1.0f, 1.0f);
+	m_drive_up      = std::clamp(up, -1.0f, 1.0f);
 	m_drive_walk    = walk;
+	m_drive_jump    = m_drive_jump || jump;
 	m_drive_until   = NowMs() + DRIVE_HOLD_MS;
-	if (m_drive_forward == 0.0f && m_drive_strafe == 0.0f && m_drive_turn == 0.0f) {
-		if (m_driving) {
+	if (heading >= 0.0f) {
+		// the mouse look: the heading itself (driving, the next tick sends it; standing, at once)
+		m_drive_heading = std::fmod(heading, 512.0f);
+		if (!m_driving) {
+			SendUpdate(glm::vec3(me->GetX(), me->GetY(), me->GetZ()), m_drive_heading, 0);
+		}
+	}
+	const bool still = m_drive_forward == 0.0f && m_drive_strafe == 0.0f && m_drive_turn == 0.0f && m_drive_up == 0.0f && !m_drive_jump;
+	if (still) {
+		if (m_driving && !m_airborne) {
 			EndDrive();
 		}
-		return "";
+		return ""; // (in the air: the fall goes on, the drive ends when it lands)
 	}
 	if (!m_driving) {
 		if (me->IsSitting()) { // (a real client stands up to move)
@@ -1546,8 +1559,12 @@ std::string HeadlessMover::Drive(float forward, float strafe, float turn, bool w
 		}
 		m_driving       = true;
 		m_moving        = true;
+		m_airborne      = false;
+		m_vz            = 0.0f;
 		m_pos           = glm::vec3(me->GetX(), me->GetY(), me->GetZ());
-		m_drive_heading = me->GetHeading();
+		if (heading < 0.0f) {
+			m_drive_heading = me->GetHeading();
+		}
 		m_last_tick_ms  = NowMs();
 		m_timer         = std::make_unique<EQ::Timer>(TICK_MS, true, [this](EQ::Timer *) { Tick(); });
 	}
@@ -1556,14 +1573,27 @@ std::string HeadlessMover::Drive(float forward, float strafe, float turn, bool w
 
 void HeadlessMover::EndDrive()
 {
-	m_driving = false;
-	m_moving  = false;
+	m_driving    = false;
+	m_moving     = false;
+	m_airborne   = false;
+	m_vz         = 0.0f;
+	m_drive_jump = false;
 	if (m_timer) {
 		m_timer->Stop();
 	}
 	if (Client *me = m_stream->GetClient()) {
 		SendUpdate(m_pos, m_drive_heading, 0); // standing still
 	}
+}
+
+bool HeadlessMover::Floating(Client *me, const glm::vec3 &at) const
+{
+	const auto fly = me->GetFlyMode();
+	if (fly == EQ::constants::GravityBehavior::Flying || fly == EQ::constants::GravityBehavior::Levitating || fly == EQ::constants::GravityBehavior::LevitateWhileRunning ||
+		me->FindType(SpellEffect::Levitate)) {
+		return true;
+	}
+	return zone && zone->HasWaterMap() && zone->watermap->InLiquid(at);
 }
 
 void HeadlessMover::DriveTick()
@@ -1574,19 +1604,47 @@ void HeadlessMover::DriveTick()
 	}
 	const uint64 now = NowMs();
 	if (now > m_drive_until) {
-		EndDrive(); // (the controller went quiet: stop, as a client whose keys came up)
-		return;
+		// (the controller went quiet: the keys come up, as a client's; a fall under way still lands first)
+		m_drive_forward = m_drive_strafe = m_drive_turn = m_drive_up = 0.0f;
+		m_drive_jump    = false;
+		if (!m_airborne) {
+			EndDrive();
+			return;
+		}
 	}
 	const float dt = static_cast<float>(std::min<uint64>(std::max<uint64>(now - m_last_tick_ms, 1), TICK_MS * CATCH_UP_TICKS)) / 1000.0f;
 	m_last_tick_ms = now;
-	// the server moved us (a #goto, a summon): from there
+	// the server moved us (a #goto, a summon): from there, on whatever it put us on
 	const glm::vec3 server_pos(me->GetX(), me->GetY(), me->GetZ());
-	if (glm::length(glm::vec3(server_pos.x - m_pos.x, server_pos.y - m_pos.y, 0.0f)) > 50.0f) {
-		m_pos = server_pos;
+	if (glm::length(server_pos - m_pos) > 50.0f) {
+		m_pos      = server_pos;
+		m_airborne = false;
+		m_vz       = 0.0f;
 	}
+	// the floor under a point, from just above its height (the character's z is its feet plus its z offset, as GetFixedZ has it);
+	// BEST_Z_INVALID where the map has none
+	const float zoff     = me->GetZOffset();
+	auto        floor_at = [&](float x, float y, float z) -> float {
+		if (!zone || !zone->zonemap) {
+			return BEST_Z_INVALID;
+		}
+		glm::vec3   from(x, y, z - zoff / 2.0f + 5.0f);
+		const float f = zone->zonemap->FindBestZ(from, nullptr);
+		return f <= BEST_Z_INVALID + 1.0f ? BEST_Z_INVALID : f + zoff;
+	};
+	auto clear = [&](const glm::vec3 &a, const glm::vec3 &b) {
+		return !zone || !zone->zonemap || zone->zonemap->CheckLoS(a + glm::vec3(0.0f, 0.0f, BODY_HEIGHT), b + glm::vec3(0.0f, 0.0f, BODY_HEIGHT));
+	};
 	// (EQ's world is mirrored, +x west: the heading grows anticlockwise seen from above, so a turn to the right lowers it)
 	m_drive_heading = std::fmod(m_drive_heading - m_drive_turn * DRIVE_TURN * dt + 512.0f, 512.0f);
-	uint32 animation = 0;
+	const bool  floating = Floating(me, m_pos);
+	const float speed    = m_drive_walk ? me->GetWalkspeed() * SPEED_TO_UNITS : RunSpeed(me);
+	glm::vec3   next     = m_pos;
+	bool        moved    = false;
+	if (floating) {
+		m_airborne = false; // (water, levitation or flight catches a fall)
+		m_vz       = 0.0f;
+	}
 	if (m_drive_forward != 0.0f || m_drive_strafe != 0.0f) {
 		// the heading: 0 is +y, 128 is +x (CalculateHeadingAngleBetweenPositions); forward along it, and right a quarter turn lower (+x is
 		// west: heading - 128)
@@ -1597,28 +1655,118 @@ void HeadlessMover::DriveTick()
 		if (len > 1.0f) {
 			dir /= len;
 		}
-		const float speed = m_drive_walk ? me->GetWalkspeed() * SPEED_TO_UNITS : RunSpeed(me);
-		glm::vec3   next(m_pos.x + dir.x * speed * dt, m_pos.y + dir.y * speed * dt, m_pos.z);
-		bool        blocked = zone && zone->zonemap &&
-			!zone->zonemap->CheckLoS(m_pos + glm::vec3(0.0f, 0.0f, BODY_HEIGHT), next + glm::vec3(0.0f, 0.0f, BODY_HEIGHT));
+		glm::vec3 step(m_pos.x + dir.x * speed * dt, m_pos.y + dir.y * speed * dt, m_pos.z);
+		bool      blocked = !clear(m_pos, step);
 		if (!blocked) {
-			const float fixed = me->GetFixedZ(glm::vec3(next.x, next.y, m_pos.z + DRIVE_STEP_UP));
-			if (fixed <= BEST_Z_INVALID + 1.0f || fixed - m_pos.z > DRIVE_STEP_UP) {
-				blocked = true; // (no floor there, or a wall's foot higher than a step)
+			const float floor = floor_at(step.x, step.y, m_pos.z + DRIVE_STEP_UP);
+			if (floor != BEST_Z_INVALID && floor - m_pos.z > DRIVE_STEP_UP) {
+				blocked = true; // (a wall's foot higher than a step: no climbing walls)
+			}
+			else if (floating || m_airborne) {
+				if (floor != BEST_Z_INVALID && floor > step.z) {
+					step.z = floor; // (a rising sea floor, a ledge landed on)
+					if (m_airborne && m_vz <= 0.0f) {
+						m_airborne = false;
+						m_vz       = 0.0f;
+					}
+				}
+			}
+			else if (floor == BEST_Z_INVALID) {
+				blocked = true; // (no floor there at all: the edge of the world)
+			}
+			else if (m_pos.z - floor > DRIVE_STEP_UP) {
+				m_airborne = true; // (off a ledge: a fall, under gravity from here)
+				m_vz       = 0.0f;
 			}
 			else {
-				next.z = fixed;
+				step.z = floor; // (up a stair, down a slope)
 			}
 		}
-		if (!blocked && zone && zone->HasWaterMap() && zone->watermap->InZoneLine(next) && !zone->watermap->InZoneLine(m_pos)) {
-			blocked = true; // (zone lines aren't walked through yet: #zone does it)
-		}
 		if (!blocked) {
-			m_pos     = next;
-			animation = static_cast<uint32>(m_drive_walk ? me->GetWalkspeed() : me->GetRunspeed());
+			next  = step;
+			moved = true;
 		}
 	}
+	if (floating && m_drive_up != 0.0f) {
+		// up and down: a swim, or levitation or flight (#fly); the surface holds a swimmer, the floor and ceilings everyone
+		glm::vec3 to(next.x, next.y, next.z + m_drive_up * speed * DRIVE_UP_SHARE * dt);
+		const bool flying = me->GetFlyMode() == EQ::constants::GravityBehavior::Flying || me->GetFlyMode() == EQ::constants::GravityBehavior::Levitating ||
+			me->GetFlyMode() == EQ::constants::GravityBehavior::LevitateWhileRunning || me->FindType(SpellEffect::Levitate);
+		if (m_drive_up > 0.0f && (!clear(next, to) || (!flying && zone && zone->HasWaterMap() && !zone->watermap->InLiquid(to)))) {
+			to.z = next.z; // (a ceiling, or the water's surface)
+		}
+		if (m_drive_up < 0.0f) {
+			const float floor = floor_at(to.x, to.y, next.z);
+			if (floor != BEST_Z_INVALID && to.z < floor) {
+				to.z = floor;
+			}
+		}
+		if (to.z != next.z) {
+			next  = to;
+			moved = true;
+		}
+	}
+	if (!floating && !m_airborne && m_drive_jump) {
+		// a jump from the floor, as high as the client's (its endurance as a client's: OP_Jump)
+		const int cost = me->GetLevel() < 20 ? 225 * me->GetLevel() / 100 : 50;
+		if (RuleR(HeadlessClients, JumpHeight) > 0.0f && me->GetEndurance() >= cost) {
+			m_airborne = true;
+			m_vz       = std::sqrt(2.0f * DRIVE_GRAVITY * RuleR(HeadlessClients, JumpHeight));
+			m_stream->Inject(new EQApplicationPacket(OP_Jump, 0));
+		}
+	}
+	m_drive_jump = false;
+	if (m_airborne) {
+		// gravity: up while the jump lasts (a ceiling stops it), down to the floor
+		m_vz = std::max(m_vz - DRIVE_GRAVITY * dt, -DRIVE_FALL_MAX);
+		glm::vec3 to(next.x, next.y, next.z + m_vz * dt);
+		if (m_vz > 0.0f && !clear(next, to)) {
+			to.z = next.z;
+			m_vz = 0.0f;
+		}
+		const float floor = floor_at(to.x, to.y, std::max(next.z, to.z));
+		if (floor != BEST_Z_INVALID && to.z <= floor) {
+			to.z       = floor; // landed
+			m_airborne = false;
+			m_vz       = 0.0f;
+		}
+		else if (floor == BEST_Z_INVALID && to.z < next.z - 2000.0f) {
+			m_airborne = false; // (nothing under us at all: stop falling rather than fall for ever)
+			m_vz       = 0.0f;
+		}
+		if (zone && zone->HasWaterMap() && zone->watermap->InLiquid(to)) {
+			m_airborne = false; // (into water: a swim)
+			m_vz       = 0.0f;
+		}
+		next  = to;
+		moved = true;
+	}
+	// a zone line: the client notices it and asks to zone through it; so does a drive (the manager asks, the nearest zone point's zone)
+	if (moved && zone && zone->HasWaterMap() && zone->watermap->InZoneLine(next) && !zone->watermap->InZoneLine(m_pos)) {
+		LogHeadlessClient("[{}] drove into a zone line at [{:.1f}, {:.1f}, {:.1f}]", me->GetCleanName(), next.x, next.y, next.z);
+		m_pos = next;
+		SendUpdate(m_pos, m_drive_heading, 0);
+		m_driving = false;
+		m_moving  = false;
+		m_airborne = false;
+		m_vz       = 0.0f;
+		if (m_timer) {
+			m_timer->Stop();
+		}
+		if (m_on_drive_zone_line) {
+			m_on_drive_zone_line(m_pos);
+		}
+		return;
+	}
+	uint32 animation = 0;
+	if (moved) {
+		m_pos     = next;
+		animation = static_cast<uint32>(m_drive_walk ? me->GetWalkspeed() : me->GetRunspeed());
+	}
 	SendUpdate(m_pos, m_drive_heading, animation);
+	if (!m_airborne && m_drive_forward == 0.0f && m_drive_strafe == 0.0f && m_drive_turn == 0.0f && m_drive_up == 0.0f && now > m_drive_until) {
+		EndDrive();
+	}
 }
 
 void HeadlessMover::Tick()

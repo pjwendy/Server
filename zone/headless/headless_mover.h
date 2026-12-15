@@ -81,7 +81,10 @@ public:
 	void Place(const glm::vec3 &pos, float heading);
 	void Face(float heading); // turn where we stand (not while moving): a player faces what it fights
 	// keyboard movement (DriveCommand): forward, strafe and turn each -1..1; held for DRIVE_HOLD_MS unless renewed; all zero stops
-	std::string Drive(float forward, float strafe, float turn, bool walk);
+	// up -1..1 (in water, levitating or flying), jump (one, from the floor), heading (>= 0: turn to it, the mouse look; < 0: keep)
+	std::string Drive(float forward, float strafe, float turn, bool walk, float up = 0.0f, bool jump = false, float heading = -1.0f);
+	// a drive walked into a zone line: the manager asks to zone through it, as the client does (where: inside the line)
+	void OnDriveZoneLine(std::function<void(const glm::vec3 &)> cb) { m_on_drive_zone_line = std::move(cb); }
 	bool Driving() const { return m_driving; }
 	bool Moving() const { return m_moving; }
 	// where the last walk found the navmesh wanting: why it failed, or a gap it went round (for
@@ -248,7 +251,13 @@ private:
 	bool                   m_drive_walk    = false;
 	uint64                 m_drive_until   = 0;
 	float                  m_drive_heading = 0.0f;
+	float                  m_drive_up      = 0.0f;  // up or down, in water, levitating or flying
+	bool                   m_drive_jump    = false; // a jump asked for, taken at the next tick on the floor
+	bool                   m_airborne      = false; // off the floor and not floating: a jump or a fall, under gravity
+	float                  m_vz            = 0.0f;  // ... its speed up (units a second)
+	std::function<void(const glm::vec3 &)> m_on_drive_zone_line;
 	void                   DriveTick();
+	bool                   Floating(Client *me, const glm::vec3 &at) const; // in water, levitating or flying: no gravity, up and down
 	void                   EndDrive();
 	uint64                 m_lava_out_at = 0;   // when LeaveLava last looked for a way out and found none
 	std::vector<bool>      m_jump_at;           // m_jump_at[i]: the step to m_path[i] is a jump
