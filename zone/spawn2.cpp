@@ -307,8 +307,13 @@ bool Spawn2::Process() {
 		}
 
 		npc->SetSpawnGroupId(spawngroup_id_);
-		npc->SaveGuardPointAnim(anim);
-		npc->SetAppearance((EmuAppearance) anim);
+		EmuAppearance pose = anim;
+		if ((uint8) anim == SPAWN2_ANIMATION_FROZEN) {   // (a statue: stands frozen)
+			npc->SetFrozenPose(true);
+			pose = eaStanding;
+		}
+		npc->SaveGuardPointAnim(pose);
+		npc->SetAppearance(pose);
 		entity_list.AddNPC(npc);
 		//this limit add must be done after the AddNPC since we need the entity ID.
 		entity_list.LimitAddNPC(npc);

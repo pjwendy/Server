@@ -1325,7 +1325,7 @@ void Mob::FillSpawnStruct(NewSpawn_Struct* ns, Mob* ForWho)
 	ns->spawn.hairstyle = hairstyle;
 	ns->spawn.face = luclinface;
 	ns->spawn.beard = beard;
-	ns->spawn.StandState = GetAppearanceValue(_appearance);
+	ns->spawn.StandState = (frozen_pose && _appearance == eaStanding) ? Animation::Freeze : GetAppearanceValue(_appearance);
 	ns->spawn.drakkin_heritage = drakkin_heritage;
 	ns->spawn.drakkin_tattoo = drakkin_tattoo;
 	ns->spawn.drakkin_details = drakkin_details;
@@ -4454,7 +4454,7 @@ void Mob::SetAppearance(EmuAppearance app, bool ignore_self) {
 
 	_appearance = app;
 
-	SendAppearancePacket(AppearanceType::Animation, GetAppearanceValue(app), true, ignore_self);
+	SendAppearancePacket(AppearanceType::Animation, (frozen_pose && app == eaStanding) ? Animation::Freeze : GetAppearanceValue(app), true, ignore_self);
 
 	if (IsClient() && IsAIControlled()) {
 		SendAppearancePacket(AppearanceType::Animation, Animation::Freeze, false);

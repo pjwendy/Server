@@ -85,6 +85,10 @@ typedef enum {
 	_eaMaxAppearance
 } EmuAppearance;
 
+// spawn2.animation past the EmuAppearance values: the NPC stands frozen, no idle or fidget animation (statues: the guild hall's
+// trophy statues, puppeteer tools/trophy_statues.py)
+constexpr uint8 SPAWN2_ANIMATION_FROZEN = 5;
+
 namespace Chat {
 	const uint16 White       = 0;
 	const uint16 DimGray     = 1;

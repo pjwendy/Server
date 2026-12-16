@@ -1051,6 +1051,8 @@ public:
 	void SendAppearancePacket(uint32 type, uint32 value, bool whole_zone = true, bool ignore_self = false, Client* target = nullptr);
 	void SetAppearance(EmuAppearance app, bool ignore_self = true);
 	inline EmuAppearance GetAppearance() const { return _appearance; }
+	inline bool IsFrozenPose() const { return frozen_pose; }
+	inline void SetFrozenPose(bool on) { frozen_pose = on; }
 	inline const int GetAnimation() const { return animation; }
 	inline void SetAnimation(int a) { animation = a; }
 	inline const uint8 GetRunAnimSpeed() const { return pRunAnimSpeed; }
@@ -1689,6 +1691,7 @@ protected:
 	EQ::LightSourceProfile m_Light;
 
 	EmuAppearance _appearance;
+	bool frozen_pose = false;   // stands frozen: Animation::Freeze for standing, in the spawn packet too (SPAWN2_ANIMATION_FROZEN)
 	uint8 pRunAnimSpeed;
 	bool m_is_running;
 
