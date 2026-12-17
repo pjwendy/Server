@@ -7821,6 +7821,7 @@ void Bot::ProcessBotGroupInvite(Client* c, std::string const& botName) {
 			!(
 				c->GetGroup() &&
 				!invitedBot->HasGroup() &&
+				invitedBot->GetOwner() &&
 				invitedBot->GetOwner()->HasGroup() &&
 				c->GetGroup() == invitedBot->GetOwner()->GetGroup()
 			)

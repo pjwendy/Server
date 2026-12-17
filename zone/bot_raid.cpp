@@ -140,6 +140,7 @@ void Bot::ProcessRaidInvite(Mob* invitee, Client* invitor, bool group_invite) {
 
 	if (invitee->IsBot() &&
 		invitor->HasRaid() &&
+		invitee->GetOwner() &&
 		invitee->GetOwner()->HasRaid() &&
 		invitor->GetRaid()->IsRaidMember(invitee->GetOwner()->GetName())
 	) {
