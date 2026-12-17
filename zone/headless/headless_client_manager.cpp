@@ -955,6 +955,66 @@ std::string HeadlessClientManager::Execute(const std::string &session_id, Sessio
 			LogHeadlessClient("[{}] bought AA rank [{}] ({})", me->GetCleanName(), rank_id, rank->base_ability->name);
 			return "";
 		}
+		case eqheadless::Command::kAltActivate: {
+			// as the client's AA hotkey (OP_AAAction, aaActionActivate): the rank owned of an activated ability. The checks of
+			// Client::ActivateAlternateAdvancementAbility first, so a refusal says why (it returns nothing and says little), the reason's word first
+			const auto &aa   = cmd.alt_activate();
+			AA::Ability *ability = aa.aa_id() ? zone->GetAlternateAdvancementAbility(static_cast<int>(aa.aa_id()))
+											  : zone->GetAlternateAdvancementAbilityByRank(static_cast<int>(aa.rank_id()));
+			if (!ability) {
+				return aa.aa_id() ? fmt::format("no such ability: AA {}", aa.aa_id()) : fmt::format("no such ability: rank {}", aa.rank_id());
+			}
+			uint32 charges = 0;
+			const uint32 owned = me->GetAAByAAID(ability->id, &charges);
+			if (!owned) {
+				return fmt::format("not owned: {} (AA {})", ability->name, ability->id);
+			}
+			AA::Rank *rank = ability->GetRankByPointsSpent(static_cast<int>(owned));
+			if (!rank) {
+				return fmt::format("not owned: {} rank {}", ability->name, owned);
+			}
+			if (!IsValidSpell(rank->spell) || (!rank->effects.empty() && !me->UseTogglePassiveHotkey(*rank))) {
+				return fmt::format("passive: {} has nothing to activate", ability->name);
+			}
+			if (!me->CanUseAlternateAdvancementRank(rank)) {
+				return fmt::format("can't use: {} rank {} (class, level or expansion)", ability->name, owned);
+			}
+			if (ability->charges > 0 && charges < 1) {
+				return fmt::format("charges: {} has none left", ability->name);
+			}
+			const auto timer = static_cast<pTimerType>(rank->spell_type + pTimerAAStart);
+			if (!me->GetPTimers().Expired(&database, timer, false)) {
+				return fmt::format("recast: {} is ready in {} s", ability->name, me->GetPTimers().GetRemainingTime(timer));
+			}
+			const auto &sp = spells[rank->spell];
+			if (me->IsCasting() && !(me->GetClass() == Class::Bard && sp.cast_time == 0)) {
+				return "casting: already casting";
+			}
+			uint32 target_id = aa.target_id();
+			if (target_id && !entity_list.GetMob(target_id)) {
+				return fmt::format("target: no spawn with id {}", target_id);
+			}
+			if (!target_id) {
+				target_id = me->GetTarget() ? me->GetTarget()->GetID() : me->GetID();
+			}
+			Mob *target = entity_list.GetMob(target_id);
+			if (IsDetrimentalSpell(rank->spell) && sp.target_type != ST_Self && sp.target_type != ST_AECaster &&
+				(!target || target == me || !target->IsNPC())) {
+				return fmt::format("target: {} needs an enemy target", ability->name);
+			}
+			if (sp.cast_time > 0 && session.mover && session.mover->Moving() && me->GetClass() != Class::Bard) {
+				session.mover->Stop(HeadlessMover::Result::Stopped); // (a player stops to cast)
+			}
+			me->ActivateAlternateAdvancementAbility(rank->id, static_cast<int>(target_id));
+			// it went: it is being cast now, or (an instant one) its recast has started
+			if ((me->IsCasting() && me->CastingSpellID() == rank->spell) || !me->GetPTimers().Expired(&database, timer, false) ||
+				(!rank->effects.empty())) {
+				LogHeadlessClient("[{}] activated AA [{}] rank [{}] ([{}]) on [{}]", me->GetCleanName(), ability->id, rank->id, ability->name,
+								  target_id);
+				return "";
+			}
+			return fmt::format("refused: the server didn't start {} (its chat says why: range, line of sight, standing)", ability->name);
+		}
 		case eqheadless::Command::kAaExp: {
 			// as the client's AA experience slider: OP_AAAction, set (or 0: off)
 			const uint32 pct = std::min<uint32>(cmd.aa_exp().percent(), 100);

@@ -191,6 +191,13 @@ message ClickObjectCommand {
 }
 message CloseObjectCommand {}                        // close the container opened
 message BuyAaCommand       { uint32 rank_id = 1; } // buy one rank of an alternate advancement ability with a point, as the client's AA window does (aa_ranks.id: the rank bought, one at a time); refused with why when it can't be bought
+// use an activated (click) alternate advancement ability the character owns, as the client's AA hotkey does (OP_AAAction, activate): by
+// its aa_ability id (the rank owned is used) or by a rank id of it; on target_id (0: the current target, or yourself without one). Refused
+// with why, the reason's word first: "no such ability:", "not owned:", "passive:" (nothing to click), "can't use:" (class, level or
+// expansion), "charges:" (an expendable one used up), "recast: ... <n> s" (seconds until it is ready), "casting:", "target:" (no such
+// spawn, or a detrimental one with no enemy target), "refused:" (the server didn't start it: its chat says why, e.g. out of range).
+// Mass Group Buff (aa_ability 35) makes the next group spell cast reach everyone in its area, as a raid uses it
+message AltActivateCommand { uint32 aa_id = 1; uint32 rank_id = 2; uint32 target_id = 3; }
 // Augments, as the client's own window does it (OP_AugmentItem): put the augment on the cursor first (MoveItem to slot 33), then Augment.
 // item_slot is the item to be augmented, worn or carried (not banked): an equipment slot, a general slot or a slot in a bag. aug_index is
 // the socket, 0-5. action: 0 insert the augment on the cursor, 1 remove the augment in the socket safely (it comes to the cursor; the
@@ -291,6 +298,7 @@ message Command {
     DriveCommand          drive           = 45;
     SpawnQueryCommand     spawn_query     = 46;
     TrainSkillCommand     train_skill     = 47;
+    AltActivateCommand    alt_activate    = 48;
   }
 }
 

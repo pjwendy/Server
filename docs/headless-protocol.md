@@ -50,6 +50,7 @@ Every frame is a 4-byte big-endian length, then the protobuf message. The progra
 - [ClickObjectCommand](#clickobjectcommand)
 - [CloseObjectCommand](#closeobjectcommand)
 - [BuyAaCommand](#buyaacommand)
+- [AltActivateCommand](#altactivatecommand)
 - [AugmentCommand](#augmentcommand)
 - [BuffRemoveCommand](#buffremovecommand)
 - [RaidInviteCommand](#raidinvitecommand)
@@ -502,6 +503,16 @@ buy one rank of an alternate advancement ability with a point, as the client's A
 |---|---|---|---|
 | `rank_id` | uint32 | 1 |  |
 
+### AltActivateCommand
+
+use an activated (click) alternate advancement ability the character owns, as the client's AA hotkey does (OP_AAAction, activate): by its aa_ability id (the rank owned is used) or by a rank id of it; on target_id (0: the current target, or yourself without one). Refused with why, the reason's word first: "no such ability:", "not owned:", "passive:" (nothing to click), "can't use:" (class, level or expansion), "charges:" (an expendable one used up), "recast: ... <n> s" (seconds until it is ready), "casting:", "target:" (no such spawn, or a detrimental one with no enemy target), "refused:" (the server didn't start it: its chat says why, e.g. out of range). Mass Group Buff (aa_ability 35) makes the next group spell cast reach everyone in its area, as a raid uses it
+
+| Field | Type | # | Notes |
+|---|---|---|---|
+| `aa_id` | uint32 | 1 |  |
+| `rank_id` | uint32 | 2 |  |
+| `target_id` | uint32 | 3 |  |
+
 ### AugmentCommand
 
 Augments, as the client's own window does it (OP_AugmentItem): put the augment on the cursor first (MoveItem to slot 33), then Augment. item_slot is the item to be augmented, worn or carried (not banked): an equipment slot, a general slot or a slot in a bag. aug_index is the socket, 0-5. action: 0 insert the augment on the cursor, 1 remove the augment in the socket safely (it comes to the cursor; the augment's own distiller, Item.aug_distiller, must be in solvent_slot, unless that is 0), 2 swap (insert the cursor's augment, the old one comes to the cursor; the distiller as for remove), 3 destroy the augment in the socket. solvent_slot: where the distiller is, or -1. The answer is chat, and the item's new Item.augs in the next inventory frame. The server checks the socket's type against the augment's Item.aug_type (bit n-1 of it: socket type n) and that the augment's worn slots overlap the item's.
@@ -649,6 +660,7 @@ Which NPCs are spawned in a zone right now (instance 0), by name: read-only, any
 | `drive` | [DriveCommand](#drivecommand) | 45 | (one of `action`) |
 | `spawn_query` | [SpawnQueryCommand](#spawnquerycommand) | 46 | (one of `action`) |
 | `train_skill` | [TrainSkillCommand](#trainskillcommand) | 47 | (one of `action`) |
+| `alt_activate` | [AltActivateCommand](#altactivatecommand) | 48 | (one of `action`) |
 
 ### CommandResult
 
