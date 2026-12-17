@@ -130,6 +130,23 @@ namespace {
 	// a route may take at most this share of the character's maximum hit points in lava (TooHot), at the lava's damage per second
 	constexpr float  LAVA_SHARE          = 0.5f;
 	constexpr float  LAVA_STEP           = 4.0f;    // the route looked at this often for lava
+	// falling (the client's, RoF2 eqgame.exe: FUN_0045ac60, on landing, from FUN_00506e20): see HeadlessMover::FallDamage
+	constexpr float  FALL_GRAVITY        = 0.55f;   // the client's gravity, units a tick each tick (measured: TASKS.md, the jump)
+	constexpr float  FALL_MIN_SPEED      = 2.5f;    // a landing this fast (units a tick) or faster hurts: the client's 0x009c8328 (-2.5)
+	constexpr float  FALL_OFFSET         = 1.5f;    // ... less this (0x009c5a14)
+	constexpr float  FALL_WEIGHT         = 0.01f;   // ... plus the weight carried (stones) times this (0x009c4be4)
+	constexpr float  FALL_DEADLY         = 9.0f;    // f this big or more kills (0x009c5b2c) ...
+	constexpr int    FALL_DEADLY_DAMAGE  = 200000;  // ... with this
+	constexpr float  FALL_SCALE          = 10.0f;   // else 10 f^2 (0x009c5b28)
+	constexpr int    FALL_LEVITATE_MAX   = 200;     // levitating, a fall doing less than this does none
+	constexpr int    FALL_HEROIC_DIV     = 1000;    // heroic agility h takes off h / (h + 1000) of it
+	constexpr int    REDUCE_FALL_EFFECT  = 228;     // spell effect 228 (ReduceFallDamage): Safe Fall's skill x it / 100 more off
+	// a route's drop (TooHigh): a step down deeper than this and steeper than FALL_STEEP is a fall (a walkable slope is at most 70 degrees,
+	// 2.75 up for 1 across; a ledge a step high isn't one), and the route is refused if one would take more than FALL_SHARE of the
+	// character's maximum hit points, or what it has left
+	constexpr float  FALL_MIN_DROP       = 14.0f;   // (shallower falls do no harm anyway: under 4 a tick, f 0, with no weight)
+	constexpr float  FALL_STEEP          = 3.0f;
+	constexpr float  FALL_SHARE          = 0.5f;
 	// standing still in lava: the nearest navmesh floor that isn't lava, looked for this far across (and up or down)
 	constexpr float  LAVA_OUT_RINGS[]    = {15.0f, 40.0f, 100.0f, 200.0f};
 	constexpr float  LAVA_OUT_DZ         = 30.0f;
@@ -317,7 +334,7 @@ bool HeadlessMover::PlanRoute(const glm::vec3 &start, const glm::vec3 &destinati
 				m_partial = true; // walk it, then plan again from its end
 				FollowSwims(start);
 				SwimOnSurface(start);
-				if (TooLongUnder(start) || TooHot(start) || !MarkJumps(start)) {
+				if (TooLongUnder(start) || TooHot(start) || !MarkJumps(start) || TooHigh(start)) {
 					m_path.clear();
 					m_jump_at.clear();
 					m_partial = false;
@@ -348,7 +365,7 @@ bool HeadlessMover::PlanRoute(const glm::vec3 &start, const glm::vec3 &destinati
 		if (!via_lift) {
 			FollowSwims(start);
 			SwimOnSurface(start);
-			if (TooLongUnder(start) || TooHot(start) || !MarkJumps(start)) {
+			if (TooLongUnder(start) || TooHot(start) || !MarkJumps(start) || TooHigh(start)) {
 				m_path.clear();
 				m_jump_at.clear();
 				return (m_too_deep || m_too_hot) && mobs ? past_them() : false;
@@ -1073,6 +1090,122 @@ void HeadlessMover::Breathe()
 	LogHeadlessClient("[{}] drowning: [{}] of [{}] hit points", me->GetCleanName(), damage, me->GetMaxHP());
 }
 
+int HeadlessMover::FallDamage(Client *me, float drop, bool *safe_fall)
+{
+	if (safe_fall) {
+		*safe_fall = false;
+	}
+	if (!me || drop <= 0.0f || !RuleB(HeadlessClients, FallDamage)) {
+		return 0;
+	}
+	// the landing speed, units a client tick, of a fall from `drop` above (the client checks speed <= -2.5 before it asks)
+	const float speed = std::sqrt(2.0f * FALL_GRAVITY * drop);
+	if (speed < FALL_MIN_SPEED) {
+		return 0;
+	}
+	const float f = (speed - FALL_MIN_SPEED) + static_cast<float>(me->GetWeight() / 10) * FALL_WEIGHT - FALL_OFFSET;
+	int damage = 0;
+	if (f >= FALL_DEADLY) {
+		damage = FALL_DEADLY_DAMAGE; // (none of the reductions: the client goes straight to the report)
+	}
+	else if (f > 0.0f) {
+		damage = static_cast<int>(std::lround(FALL_SCALE * f * f));
+		const int heroic = me->GetHeroicAGI();
+		if (damage > 0 && heroic > 0) {
+			damage -= heroic * damage / (heroic + FALL_HEROIC_DIV);
+		}
+		const int skill = me->GetSkill(EQ::skills::SkillSafeFall);
+		if (damage > 0 && skill > 0) {
+			const int effect = me->GetSpellBonuses().ReduceFallDamage + me->GetItemBonuses().ReduceFallDamage + me->GetAABonuses().ReduceFallDamage;
+			damage += -(effect * skill / 100) - skill;
+			if (safe_fall) {
+				*safe_fall = true;
+			}
+		}
+		damage = std::max(0, damage);
+	}
+	const auto fly = me->GetFlyMode();
+	if (damage < FALL_LEVITATE_MAX && (fly == EQ::constants::GravityBehavior::Levitating || fly == EQ::constants::GravityBehavior::LevitateWhileRunning ||
+		me->FindType(SpellEffect::Levitate))) {
+		damage = 0;
+	}
+	return damage;
+}
+
+void HeadlessMover::Land(Client *me, float drop, const glm::vec3 &at)
+{
+	if (!me || drop <= 0.0f || me->GetHP() <= 0) {
+		return;
+	}
+	if (zone && zone->HasWaterMap() && zone->watermap->InLiquid(at)) {
+		return; // (into water: the client looks at landings out of water only)
+	}
+	if (!m_landed) {
+		m_landed = true; // (the client's first landing after zoning does no harm: its flag at +0x16c)
+		return;
+	}
+	bool       safe_fall = false;
+	const int  damage    = FallDamage(me, drop, &safe_fall);
+	if (safe_fall) {
+		m_stream->Inject(new EQApplicationPacket(OP_SafeFallSuccess, 0)); // (the skill-up try, as the client sends it)
+	}
+	if (damage <= 0) {
+		return;
+	}
+	// as the client reports it: the server takes it from there (in water, ReduceFallDamage, GM status, invulnerability, the rules, death)
+	auto app = new EQApplicationPacket(OP_EnvDamage, sizeof(EnvDamage2_Struct));
+	auto *ed = reinterpret_cast<EnvDamage2_Struct *>(app->pBuffer);
+	ed->id       = me->GetID();
+	ed->damage   = damage;
+	ed->dmgtype  = EQ::constants::EnvironmentalDamage::Falling;
+	ed->constant = 0xFFFF;
+	m_stream->Inject(app);
+	m_env_damage    = EQ::constants::GetEnvironmentalDamageName(EQ::constants::EnvironmentalDamage::Falling);
+	m_env_damage_at = Timer::GetCurrentTime();
+	LogHeadlessClient("[{}] fell [{:.0f}] units to [{:.0f}, {:.0f}, {:.0f}]: [{}] hit points, [{}] of [{}] before it", me->GetCleanName(), drop,
+		at.x, at.y, at.z, damage, me->GetHP(), me->GetMaxHP());
+}
+
+float HeadlessMover::DropOnto(size_t i, const glm::vec3 &from) const
+{
+	if (i >= m_path.size() || OnLadder(i) || OnTeleport(i)) {
+		return 0.0f;
+	}
+	const glm::vec3 &to = m_path[i];
+	if (zone && zone->HasWaterMap() && (zone->watermap->InLiquid(to) || zone->watermap->InLiquid(from))) {
+		return 0.0f; // (swum down, or landed in water)
+	}
+	if (i < m_jump_at.size() && m_jump_at[i]) {
+		return from.z + RuleR(HeadlessClients, JumpHeight) - to.z; // (off a jump's top)
+	}
+	const float dz = from.z - to.z;
+	return dz > FALL_MIN_DROP && dz > Flat(from, to) * FALL_STEEP ? dz : 0.0f;
+}
+
+bool HeadlessMover::TooHigh(const glm::vec3 &start)
+{
+	Client *me = m_stream->GetClient();
+	if (!me || m_path.empty() || me->GetGM() || !RuleB(HeadlessClients, FallDamage)) {
+		return false;
+	}
+	glm::vec3 prev = start;
+	for (size_t i = 0; i < m_path.size(); ++i) {
+		const float drop = DropOnto(i, prev);
+		prev             = m_path[i];
+		if (drop <= 0.0f) {
+			continue;
+		}
+		const int damage = FallDamage(me, drop);
+		if (damage > 0 && (damage >= me->GetHP() || damage > me->GetMaxHP() * FALL_SHARE)) {
+			LogHeadlessClient("[{}] the route drops [{:.0f}] units onto [{:.0f}, {:.0f}, {:.0f}]: [{}] hit points of fall damage, [{}] of [{}] left",
+				me->GetCleanName(), drop, m_path[i].x, m_path[i].y, m_path[i].z, damage, me->GetHP(), me->GetMaxHP());
+			m_too_high = true;
+			return true;
+		}
+	}
+	return false;
+}
+
 std::string HeadlessMover::RecentEnvironmentDamage(uint64 within_ms) const
 {
 	return m_env_damage_at && Timer::GetCurrentTime() - m_env_damage_at <= within_ms ? m_env_damage : std::string();
@@ -1159,6 +1292,7 @@ bool HeadlessMover::LeaveLava(Client *me, const glm::vec3 &pos)
 		m_legs      = 0;
 		m_too_deep  = false;
 		m_too_hot   = false;
+		m_too_high  = false;
 		m_cant_jump = false;
 		if (!PlanRoute(pos, to, false) || m_stop_at_end || m_partial || m_path.empty()) {
 			m_path.clear();
@@ -1313,6 +1447,7 @@ std::string HeadlessMover::Start(const glm::vec3 &destination, bool through_zone
 	const glm::vec3 start(me->GetX(), me->GetY(), me->GetZ());
 	m_too_deep  = false;
 	m_too_hot   = false;
+	m_too_high  = false;
 	m_cant_jump = false;
 	m_jumping   = SIZE_MAX;
 	m_through = through_zone_lines;
@@ -1323,7 +1458,7 @@ std::string HeadlessMover::Start(const glm::vec3 &destination, bool through_zone
 		if (StepOntoNavmesh(start, destination)) {
 			// a few steps onto the navmesh, then the way from there
 		}
-		else if (!m_too_deep && !m_too_hot && !m_cant_jump && through_zone_lines && Flat(start, destination) <= ZONE_GAP && std::fabs(start.z - destination.z) <= ZONE_GAP_DZ &&
+		else if (!m_too_deep && !m_too_hot && !m_too_high && !m_cant_jump && through_zone_lines && Flat(start, destination) <= ZONE_GAP && std::fabs(start.z - destination.z) <= ZONE_GAP_DZ &&
 			StraightWalkable(start, destination)) {
 			LogHeadlessClient("[{}] no navmesh route to the zone line [{:.0f}] units away: walking straight",
 				me->GetCleanName(), Flat(start, destination));
@@ -1338,6 +1473,9 @@ std::string HeadlessMover::Start(const glm::vec3 &destination, bool through_zone
 			}
 			else if (m_too_hot) {
 				Note("too_hot", start, destination); // (this character's hit points, not the navmesh's fault)
+			}
+			else if (m_too_high) {
+				Note("too_high", start, destination); // (a drop this character's hit points don't take, not the navmesh's fault)
 			}
 			else if (m_cant_jump) {
 				Note("cant_jump", start, destination); // (this character's endurance, or jumping off: not the navmesh's)
@@ -1392,6 +1530,7 @@ void HeadlessMover::Go(Client *me, const glm::vec3 &start)
 	m_next         = 0;
 	m_moving       = true;
 	m_pos          = start;
+	m_walk_from    = start;
 	m_progress_pos = start;
 	m_progress_ms  = NowMs();
 	m_last_tick_ms = m_progress_ms;
@@ -1643,6 +1782,7 @@ void HeadlessMover::DriveTick()
 	const float speed    = m_drive_walk ? me->GetWalkspeed() * SPEED_TO_UNITS : RunSpeed(me);
 	glm::vec3   next     = m_pos;
 	bool        moved    = false;
+	float       landed   = 0.0f; // a fall landed this tick: its depth
 	if (floating) {
 		m_airborne = false; // (water, levitation or flight catches a fall)
 		m_vz       = 0.0f;
@@ -1670,6 +1810,7 @@ void HeadlessMover::DriveTick()
 					if (m_airborne && m_vz <= 0.0f) {
 						m_airborne = false;
 						m_vz       = 0.0f;
+						landed     = m_fall_top - floor;
 					}
 				}
 			}
@@ -1679,6 +1820,7 @@ void HeadlessMover::DriveTick()
 			else if (m_pos.z - floor > DRIVE_STEP_UP) {
 				m_airborne = true; // (off a ledge: a fall, under gravity from here)
 				m_vz       = 0.0f;
+				m_fall_top = m_pos.z;
 			}
 			else {
 				step.z = floor; // (up a stair, down a slope)
@@ -1714,6 +1856,7 @@ void HeadlessMover::DriveTick()
 		if (RuleR(HeadlessClients, JumpHeight) > 0.0f && me->GetEndurance() >= cost) {
 			m_airborne = true;
 			m_vz       = std::sqrt(2.0f * DRIVE_GRAVITY * RuleR(HeadlessClients, JumpHeight));
+			m_fall_top = next.z;
 			m_stream->Inject(new EQApplicationPacket(OP_Jump, 0));
 		}
 	}
@@ -1726,12 +1869,14 @@ void HeadlessMover::DriveTick()
 			to.z = next.z;
 			m_vz = 0.0f;
 		}
+		m_fall_top        = std::max(m_fall_top, to.z);
 		const float floor = floor_at(to.x, to.y, std::max(next.z, to.z));
 		// (a floor at most a little over where we were: the top of a low ceiling just over the head isn't landed on)
 		if (floor != BEST_Z_INVALID && to.z <= floor && floor <= std::max(next.z, to.z) + 1.0f) {
-			to.z       = floor; // landed
+			to.z       = floor; // landed: the client's fall damage for the drop from the fall's top (none for a jump's own height)
 			m_airborne = false;
 			m_vz       = 0.0f;
+			landed     = m_fall_top - floor;
 		}
 		else if (floor == BEST_Z_INVALID && to.z < next.z - 2000.0f) {
 			m_airborne = false; // (nothing under us at all: stop falling rather than fall for ever)
@@ -1772,6 +1917,9 @@ void HeadlessMover::DriveTick()
 		animation = static_cast<uint32>(m_drive_walk ? me->GetWalkspeed() : me->GetRunspeed());
 	}
 	SendUpdate(m_pos, m_drive_heading, animation);
+	if (landed > 0.0f) {
+		Land(me, landed, m_pos);
+	}
 	if (!m_airborne && m_drive_forward == 0.0f && m_drive_strafe == 0.0f && m_drive_turn == 0.0f && m_drive_up == 0.0f && now > m_drive_until) {
 		EndDrive();
 	}
@@ -1856,7 +2004,8 @@ void HeadlessMover::Tick()
 	const float  speed = RunSpeed(me); // units per second; 0 when rooted/stunned
 	float        step  = speed * (dt / 1000.0f);
 
-	glm::vec3 pos = m_pos;
+	glm::vec3 pos  = m_pos;
+	float     drop = 0.0f; // a fall taken this tick (DropOnto), its depth
 	while (step > 0.0f && m_next < m_path.size()) {
 		if ((m_lift_phase == LiftPhase::ToButton && m_next == m_board) ||
 			(m_lift_phase == LiftPhase::Boarding && m_next == m_board + 1)) {
@@ -1879,6 +2028,8 @@ void HeadlessMover::Tick()
 		const float dist = glm::length(to);
 
 		if (dist <= step || dist < ARRIVE_EPSILON) {
+			// (a drop onto it: fallen, as the client would; reported once we're there, below)
+			drop = std::max(drop, DropOnto(m_next, m_next > 0 ? m_path[m_next - 1] : m_walk_from));
 			pos = glm::vec3(target.x, target.y, target.z);
 			step -= dist;
 			m_next++;
@@ -1984,6 +2135,9 @@ void HeadlessMover::Tick()
 	const float heading = (facing.x == pos.x && facing.y == pos.y) ? me->GetHeading() : me->CalculateHeadingToTarget(facing.x, facing.y);
 
 	SendUpdate(pos, heading, arrived ? 0 : static_cast<uint32>(me->GetRunspeed()));
+	if (drop > 0.0f) {
+		Land(me, drop, pos);
+	}
 
 	if (arrived && m_partial) {
 		// the end of a partial route: carry on towards where we were going
@@ -1995,10 +2149,11 @@ void HeadlessMover::Tick()
 		const bool too_many = ++m_legs > PARTIAL_LEGS; // (the search's limit, not the navmesh's)
 		m_too_deep  = false;
 		m_too_hot   = false;
+		m_too_high  = false;
 		m_cant_jump = false;
 		m_jumping   = SIZE_MAX;
 		if (too_many || !PlanRoute(pos, m_final, m_through)) {
-			if (!m_too_deep && !m_too_hot && !m_cant_jump && m_through && Flat(pos, m_final) <= ZONE_GAP && std::fabs(pos.z - m_final.z) <= ZONE_GAP_DZ &&
+			if (!m_too_deep && !m_too_hot && !m_too_high && !m_cant_jump && m_through && Flat(pos, m_final) <= ZONE_GAP && std::fabs(pos.z - m_final.z) <= ZONE_GAP_DZ &&
 				StraightWalkable(pos, m_final)) {
 				LogHeadlessClient("[{}] the navmesh ends [{:.0f}] units short of the zone line: walking the rest",
 					me->GetCleanName(), Flat(pos, m_final));
@@ -2007,6 +2162,7 @@ void HeadlessMover::Tick()
 				m_jump_at.clear();
 				m_partial = false;
 				m_next = 0;
+				m_walk_from = pos;
 				return;
 			}
 			if (m_through) {
@@ -2019,6 +2175,9 @@ void HeadlessMover::Tick()
 			else if (m_too_hot) {
 				Note("too_hot", pos, m_final);
 			}
+			else if (m_too_high) {
+				Note("too_high", pos, m_final);
+			}
 			else if (m_cant_jump) {
 				Note("cant_jump", pos, m_final);
 			}
@@ -2029,6 +2188,7 @@ void HeadlessMover::Tick()
 			return;
 		}
 		m_next = 0;
+		m_walk_from = pos;
 		return;
 	}
 	if (arrived) {

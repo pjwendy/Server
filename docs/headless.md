@@ -208,6 +208,7 @@ Category `HeadlessClients`:
 | `Drowning` | `true` | Headless characters run out of air under water and drown, as the client works it out (the client reports drowning itself, with `OP_EnvDamage`, and the server trusts it). |
 | `JumpHeight` | `4.5` | How high a headless character's jump goes, in units above where it jumps from (the RoF2 client's physics, measured: a 4.8 peak). `0`: they don't jump. |
 | `JumpDistance` | `45.0` | How far across a running jump goes, in units, landing level (the RoF2 client's, measured: 55 at run speed). `0`: they don't jump. |
+| `FallDamage` | `true` | Headless characters take falling damage on landing as the client works it out (see Falling under movement), reported with `OP_EnvDamage`; a route with a drop taking more than half their hit points (or all they have) is refused (`too_high`). Off: falls do them no harm. |
 | `LavaDamage` | `true` | Headless characters standing in lava take its damage as the client works it out: the zone's `lava_damage` less a third of their fire resist, at least `min_lava_damage`, once a second, reported with `OP_EnvDamage` (so GM status, invulnerability and death are the server's own handler's). A character standing still in lava steps out of it, and a route through more lava than half its hit points can take is refused (`too_hot`). Off: lava does them no harm. |
 | `LavaCost` | `100.0` | What a unit of lava costs a headless character's route (and a bot's or pet's on the headless navmesh) against 1 for a unit of floor, scaled by the zone's lava damage over 50. Lava is crossed only where there is no other way. |
 
@@ -377,6 +378,23 @@ lava. With `LavaDamage` on, lava burns a headless character as it would a client
 one standing still in it steps out to the nearest floor that isn't lava, and a route through more lava
 than half its hit points can take is refused with a `too_hot` note.
 
+**Falling.** With `FallDamage` on, a headless character that falls takes the damage the RoF2 client
+works out on landing (its `eqgame.exe`, read with Ghidra: `FUN_0045ac60`, called by `FUN_00506e20`
+when a landing out of water comes at 2.5 units a client tick or faster). The landing speed is the
+client's at the fall's depth, `v = sqrt(2 x 0.55 x drop)` (its gravity, 0.55 a tick, measured with
+the jump); then `f = (v - 2.5) + weight / 100 - 1.5` (weight in stones). `f` of 9 or more kills
+(200,000, a drop of about 150 units); otherwise `10 f^2`, less heroic agility's share
+(`h / (h + 1000)`), less Safe Fall (`skill + skill x effect 228 / 100`, and `OP_SafeFallSuccess` for
+its skill-up), none under 200 while levitating, none for the first landing after zoning in. It is
+reported with `OP_EnvDamage` (type 252), so the server's handler applies its own rules: no damage in
+water, `ReduceFallDamage`, GM status, invulnerability, death. Falls are a drive's off ledges and its
+jumps (from the jump's top), and a walk's drops: a jump link landing lower than it started, and a
+navmesh step down more than 14 units and steeper than 3 to 1 (a drop link, a ledge stepped off;
+ladders and the map makers' portal links, climbed as ladders, are not). A route with a drop that would
+take what the character has left, or more than half its maximum hit points, is refused with a
+`too_high` note. Examples (no weight, no Safe Fall): 15 units none, 30 about 30, 60 about 170, 100
+about 420, 140 about 710, 154 or more dead.
+
 **Doors.** A walk clicks the doors on its way (a door another headless character clicked a moment ago
 is waited for, not clicked again), pulls the lever of a door another door triggers, and clicks a
 double door's leaf itself (the server opens its partner with it: see [fork-changes.md](fork-changes.md)).
@@ -531,6 +549,7 @@ shows each route as it was planned. The `MoveEvent`'s `nav` notes say what the w
 | `door_wont_open` | A door on the way didn't open when clicked (it needs a quest, a trigger or a lever). |
 | `too_deep` | The route holds the head under water longer than this character's air lasts (its own limit, not the navmesh's fault). |
 | `too_hot` | The route wades through more lava than half this character's hit points can take (`LavaDamage`). |
+| `too_high` | The route has a drop whose fall damage this character wouldn't survive, or that takes more than half its hit points (`FallDamage`). |
 
 `off_mesh` and `straight_walk` are workarounds for gaps the navmesh should cover: each one reported
 is a place to patch it. A zone line refused with `couldn't reach the zone line` names the failure in

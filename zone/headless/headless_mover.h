@@ -122,6 +122,13 @@ public:
 	static int LavaDamage(Client *me);
 	// the feet or the body in a lava region of the zone's water map
 	static bool InLava(Client *me, const glm::vec3 &pos);
+	// falling, as the client works it out (RoF2's eqgame.exe, read with Ghidra: FUN_0045ac60, called on landing by FUN_00506e20 out of
+	// water when the fall's speed is 2.5 a client tick or more): f = (speed - 2.5) + weight in stones / 100 - 1.5; f of 9 or more kills
+	// (200,000), else 10 f^2 hit points, less heroic agility's share (h / (h + 1000)), less Safe Fall (the skill, and the skill times spell
+	// effect 228 / 100), none at all for under 200 while levitating. The speed is the client's at the drop's depth: its gravity measured at
+	// 0.55 a tick (TASKS.md, the jump), sqrt(2 x 0.55 x drop). The hit points the client would report for a fall of `drop` units onto a
+	// floor (0: none, the rule off); safe_fall: whether Safe Fall took some off (the client then sends OP_SafeFallSuccess, a skill-up try)
+	static int FallDamage(Client *me, float drop, bool *safe_fall = nullptr);
 
 	// the zone's side files (swims, jumps, ladders, teleports) read again on their next use: Zone::ReloadNavmeshes
 	static void ForgetZoneFiles() { ++s_files_generation; }
@@ -137,6 +144,15 @@ private:
 	// m_path (planned from start) crosses more lava than this character can take (LAVA_SHARE of its maximum hit points at the lava
 	// damage per second, at the speed it's sure to keep): sets m_too_hot. The stretch it stands in already doesn't count
 	bool TooHot(const glm::vec3 &start);
+	// the fall a player takes onto m_path[i] from `from` (the step before it): a jump link's from its top, a navmesh step down more than
+	// FALL_MIN_DROP and steeper than a walkable slope (a drop link, a ledge stepped off); 0 for a ladder (and a portal link climbed as one),
+	// a teleport pad, a landing in water
+	float DropOnto(size_t i, const glm::vec3 &from) const;
+	// m_path (planned from start) has a drop this character won't survive, or that takes more than FALL_SHARE of its maximum hit points:
+	// sets m_too_high (GM status: never)
+	bool TooHigh(const glm::vec3 &start);
+	// landed from a fall of `drop` units: the client's fall damage, reported as the client does (OP_EnvDamage, falling; OP_SafeFallSuccess)
+	void Land(Client *me, float drop, const glm::vec3 &at);
 	void Go(Client *me, const glm::vec3 &start); // m_path planned: stand up and start walking it
 	// fills m_path (and the lift plan) for a walk from start; false if there's no way there
 	bool PlanRoute(const glm::vec3 &start, const glm::vec3 &destination, bool through_zone_lines);
@@ -246,6 +262,9 @@ private:
 	bool                   m_too_deep = false; // the last plan was refused for keeping the head under too long
 	bool                   m_cant_jump = false; // ... or for a jump this character can't make
 	bool                   m_too_hot = false;   // ... or for more lava than this character can take (TooHot)
+	bool                   m_too_high = false;  // ... or for a drop this character can't take (TooHigh)
+	bool                   m_landed = false;    // a fall landed in this zone already: the client's first landing after zoning does no harm
+	glm::vec3              m_walk_from{0.0f};   // where the walk of m_path started (the step before m_path[0])
 	bool                   m_quiet = false;     // this walk is the mover's own (out of lava): no done callback for it
 	// driving (Drive): the keys held, until when, and the heading we turn
 	bool                   m_driving       = false;
@@ -257,6 +276,7 @@ private:
 	bool                   m_drive_jump    = false; // a jump asked for, taken at the next tick on the floor
 	bool                   m_airborne      = false; // off the floor and not floating: a jump or a fall, under gravity
 	float                  m_vz            = 0.0f;  // ... its speed up (units a second)
+	float                  m_fall_top      = 0.0f;  // ... the highest it got: a landing's drop is from here
 	std::function<void(const glm::vec3 &)> m_on_drive_zone_line;
 	std::function<bool(const glm::vec3 &)> m_at_zone_point;
 	void                   DriveTick();
