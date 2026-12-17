@@ -248,6 +248,52 @@ void set_exception_handler() {
 #include <sys/stat.h>
 #endif
 
+#include <execinfo.h>
+#include <signal.h>
+#include <sys/stat.h>
+#include <cstring>
+
+// The raw first word of a crash, written before anything that allocates or forks (the gdb trace below does both, and a fault in it,
+// or a stack overflow with no stack left to run it on, used to end the process with nothing written: the Plane of Knowledge on eq3,
+// 17 Dec 2026). Async-signal-safe: open, write, backtrace_symbols_fd (backtrace is primed at install so it doesn't load libgcc here).
+static void write_raw_crash(int sig)
+{
+	char path[96];
+	char num[24];
+	int  n   = 0;
+	int  pid = getpid();
+	const char *prefix = "logs/crashes/raw_crash_";
+	for (const char *p = prefix; *p && n < 60; ++p) { path[n++] = *p; }
+	int digits = 0;
+	for (int v = pid; v > 0 && digits < 20; v /= 10) { num[digits++] = (char) ('0' + v % 10); }
+	while (digits > 0 && n < 90) { path[n++] = num[--digits]; }
+	for (const char *p = ".log"; *p && n < 95; ++p) { path[n++] = *p; }
+	path[n] = 0;
+	int fd = open(path, O_WRONLY | O_CREAT | O_APPEND, S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH);
+	if (fd < 0) {
+		fd = STDERR_FILENO;
+	}
+	const char *what = strsignal(sig);
+	const char *head = "fatal signal: ";
+	if (write(fd, head, strlen(head)) < 0 || write(fd, what ? what : "?", what ? strlen(what) : 1) < 0 || write(fd, "\n", 1) < 0) {
+		// nothing more to do
+	}
+	void *frames[64];
+	int  count = backtrace(frames, 64);
+	backtrace_symbols_fd(frames, count, fd);
+	if (fd != STDERR_FILENO) {
+		close(fd);
+	}
+}
+
+void print_trace();
+
+static void on_fatal_signal(int sig)
+{
+	write_raw_crash(sig);
+	print_trace();
+}
+
 void print_trace()
 {
 	bool does_gdb_exist = Strings::Contains(Process::execute("gdb -v"), "GNU");
@@ -315,11 +361,29 @@ void print_trace()
 }
 
 // crash is off or an unhandled platform
+// On its own stack (a stack overflow leaves none for the handler), once per signal (SA_RESETHAND: a second fault inside the handler
+// ends the process with the kernel's default action instead of looping), SIGBUS and SIGILL as well.
 void set_exception_handler()
 {
-	signal(SIGABRT, reinterpret_cast<void (*)(int)>(print_trace));
-	signal(SIGFPE, reinterpret_cast<void (*)(int)>(print_trace));
-	signal(SIGFPE, reinterpret_cast<void (*)(int)>(print_trace));
-	signal(SIGSEGV, reinterpret_cast<void (*)(int)>(print_trace));
+	static std::vector<char> alt_stack(1 << 18);
+	stack_t ss{};
+	ss.ss_sp    = alt_stack.data();
+	ss.ss_size  = alt_stack.size();
+	ss.ss_flags = 0;
+	sigaltstack(&ss, nullptr);
+
+	void *prime[1];
+	backtrace(prime, 1);
+
+	mkdir("logs", 0755);
+	mkdir("logs/crashes", 0755);
+
+	struct sigaction sa{};
+	sa.sa_handler = on_fatal_signal;
+	sigemptyset(&sa.sa_mask);
+	sa.sa_flags = SA_ONSTACK | SA_RESETHAND;
+	for (int sig : {SIGABRT, SIGFPE, SIGSEGV, SIGBUS, SIGILL}) {
+		sigaction(sig, &sa, nullptr);
+	}
 }
 #endif

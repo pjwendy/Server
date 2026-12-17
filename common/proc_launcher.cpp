@@ -18,6 +18,7 @@
 #include "proc_launcher.h"
 
 #include "common/types.h"
+#include "common/eqemu_logsys.h"
 
 #include <csignal>
 #include <cstdio>
@@ -99,6 +100,18 @@ void ProcLauncher::Process() {
 				//unable to find this process in our list...
 			} else {
 				//found... hooray
+				// how it ended, so a zone that dies with nothing in its own logs still says why (eq3's Plane of Knowledge, 17 Dec 2026)
+				const std::string what = ref->second->args.empty() ? ref->second->program : ref->second->args.front();
+				if (WIFSIGNALED(status)) {
+					LogError(
+						"Child [{}] [{}] was killed by signal [{}] ({}){}", died, what, WTERMSIG(status),
+						strsignal(WTERMSIG(status)), WCOREDUMP(status) ? ", core dumped" : ""
+					);
+				} else if (WIFEXITED(status) && WEXITSTATUS(status) != 0) {
+					LogError("Child [{}] [{}] exited with status [{}]", died, what, WEXITSTATUS(status));
+				} else {
+					LogInfo("Child [{}] [{}] exited cleanly", died, what);
+				}
 				ProcessTerminated(ref);
 			}
 		}
