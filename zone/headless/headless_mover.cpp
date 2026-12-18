@@ -590,6 +590,20 @@ bool HeadlessMover::OnTeleport(size_t i) const
 	return false;
 }
 
+bool HeadlessMover::TeleportStep(const glm::vec3 &a, const glm::vec3 &b)
+{
+	constexpr float TELEPORT_STEP_DZ = 20.0f;
+	auto near = [&](const glm::vec3 &p, const glm::vec3 &q) {
+		return Flat(p, q) < SWIM_MATCH && std::fabs(p.z - q.z) < TELEPORT_STEP_DZ;
+	};
+	for (const auto &t : Teleports()) {
+		if (near(a, t.from) && near(b, t.to)) {
+			return true;
+		}
+	}
+	return false;
+}
+
 bool HeadlessMover::OnLadder(size_t i) const
 {
 	if (i >= m_path.size()) {

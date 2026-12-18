@@ -132,6 +132,11 @@ public:
 
 	// the zone's side files (swims, jumps, ladders, teleports) read again on their next use: Zone::ReloadNavmeshes
 	static void ForgetZoneFiles() { ++s_files_generation; }
+	// the step from a to b of an NPC's route (a bot's or a pet's, on the headless navmesh) takes one of the zone's teleport links
+	// (teleports.json): its ends within a few units across and TELEPORT_STEP_DZ up or down of the link's (the NPC route's heights are
+	// the floor's plus the mob's offset). The mob movement manager then puts the mob at b at once, as the pad or the clicked teleporter
+	// puts a player, instead of walking the link's straight line through the walls (the Plane of Mischief's castle, 18 Dec)
+	static bool TeleportStep(const glm::vec3 &a, const glm::vec3 &b);
 
 private:
 	inline static uint32_t s_files_generation = 0;

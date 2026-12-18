@@ -21,6 +21,9 @@
 #include "common/eq_packet_structs.h"
 #include "common/misc_functions.h"
 #include "zone/bot.h"
+#ifdef EQEMU_HEADLESS
+#include "zone/headless/headless_mover.h"
+#endif
 #include "zone/client.h"
 #include "zone/mob.h"
 #include "zone/position.h"
@@ -1101,6 +1104,7 @@ void MobMovementManager::UpdatePathGround(Mob *who, float x, float y, float z, M
 	opts.offset      = who->GetZOffset();
 	opts.flags       = PathingNotDisabled ^ PathingZoneLine;
 	auto *pathing    = zone->PathingFor(who, opts.flags); // (a bot: its owner's navmesh, Bots:UseHeadlessNavmesh)
+	[[maybe_unused]] const bool headless = (opts.flags & PathingHeadless) != 0;
 
 	//This is probably pointless since the nav mesh tool currently sets zonelines to disabled anyway
 	auto partial = false;
@@ -1193,6 +1197,21 @@ void MobMovementManager::UpdatePathGround(Mob *who, float x, float y, float z, M
 			first_node = false;
 		}
 
+#ifdef EQEMU_HEADLESS
+		// a bot's or a pet's step over one of our navmesh patches' teleport links (a pad, a clicked teleporter door): put there at once,
+		// as the player it follows was, not walked along the link's straight line through the walls and off the floors (the Plane of
+		// Mischief's castle, eq3 18 Dec: the bots fell into the rat maze). The link carries no Portal flag, so the route has no marker
+		if (headless && !current_node.teleport && !next_node.teleport && HeadlessMover::TeleportStep(current_node.pos, next_node.pos)) {
+			PushTeleportTo(
+				ent.second,
+				next_node.pos.x,
+				next_node.pos.y,
+				next_node.pos.z,
+				CalculateHeadingAngleBetweenPositions(current_node.pos.x, current_node.pos.y, next_node.pos.x, next_node.pos.y)
+			);
+			continue;
+		}
+#endif
 		//move to / teleport to node + 1
 		if (next_node.teleport && next_node.pos.x != 0.0f && next_node.pos.y != 0.0f) {
 			PushTeleportTo(
