@@ -133,10 +133,15 @@ public:
 	// the zone's side files (swims, jumps, ladders, teleports) read again on their next use: Zone::ReloadNavmeshes
 	static void ForgetZoneFiles() { ++s_files_generation; }
 	// the step from a to b of an NPC's route (a bot's or a pet's, on the headless navmesh) takes one of the zone's teleport links
-	// (teleports.json): its ends within a few units across and TELEPORT_STEP_DZ up or down of the link's (the NPC route's heights are
-	// the floor's plus the mob's offset). The mob movement manager then puts the mob at b at once, as the pad or the clicked teleporter
+	// (teleports.json): its ends within a few units across and TELEPORT_MATCH_DZ up or down of the link's (the NPC route's heights are
+	// the floor's plus the mob's offset; TeleportLink). The mob movement manager then puts the mob at b at once, as the pad or the clicked teleporter
 	// puts a player, instead of walking the link's straight line through the walls (the Plane of Mischief's castle, 18 Dec)
 	static bool TeleportStep(const glm::vec3 &a, const glm::vec3 &b);
+	// the zone's teleport link (its index in Teleports(), or -1) whose ends the step from a to b is near: within a few units across and
+	// TELEPORT_MATCH_DZ up or down (the navmesh's ends are on the floor, teleports.json's at the door's height); the nearest of several
+	static int TeleportLink(const glm::vec3 &a, const glm::vec3 &b);
+	// p is that near a teleport link's end
+	static bool NearTeleportEnd(const glm::vec3 &p, const glm::vec3 &end);
 
 private:
 	inline static uint32_t s_files_generation = 0;
@@ -224,7 +229,7 @@ private:
 	// the zone's teleport pads (maps/nav/<zone>.teleports.json: a zone point into the zone itself, Erudin's
 	// between the upper city and the harbour): a link from beside the pad to where it puts you
 	static const std::vector<Jump> &Teleports();
-	// the step to m_path[i] is a teleport pad's: taken at once, as the pad moves a player
+	// the step to m_path[i] is a teleport pad's (TeleportLink): taken at once, as the pad moves a player
 	bool OnTeleport(size_t i) const;
 	// marks the steps of m_path (planned from start) that take a jump link (m_jump_at); false, and
 	// m_cant_jump, when it takes one this character can't jump now (jumping off, or too tired)

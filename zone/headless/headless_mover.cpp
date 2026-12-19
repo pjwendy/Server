@@ -158,6 +158,9 @@ namespace {
 	                                               // and Ssraeshza's 258-unit one stay teleporters)
 	// a route's step is a swim link's when its ends are this near the link's
 	constexpr float  SWIM_MATCH          = 3.0f;
+	// ... and a teleport link's (teleports.json), when this near across and this far up or down: the navmesh's link ends are on the
+	// floor, teleports.json's at the doors table's heights (TeleportLink)
+	constexpr float  TELEPORT_MATCH_DZ   = 20.0f;
 	constexpr float  FLOOR_BELOW_NAV     = 6.0f;  // the map's floor this far under the route: look for the navmesh's
 	constexpr float  NAV_FLOOR_DZ        = 4.0f;  // ... within this of the route's height
 	constexpr float  OFF_MESH_STEP       = 10.0f;
@@ -576,32 +579,44 @@ bool HeadlessMover::HandleDrawbridge(uint64 now)
 	return true;
 }
 
+int HeadlessMover::TeleportLink(const glm::vec3 &a, const glm::vec3 &b)
+{
+	// within SWIM_MATCH across and TELEPORT_MATCH_DZ up or down: the navmesh puts a link's ends on the floor, teleports.json takes
+	// the doors table's heights, 2.5-9.5 units apart (felwitheb, erudnext, freportw, mischiefplane, shadowhaven, Skyshrine's pads);
+	// the nearest when more than one would do
+	int   best      = -1;
+	float best_dist = 0.0f;
+	const auto &teleports = Teleports();
+	for (size_t k = 0; k < teleports.size(); ++k) {
+		const auto &t = teleports[k];
+		if (!NearTeleportEnd(a, t.from) || !NearTeleportEnd(b, t.to)) {
+			continue;
+		}
+		const float dist = glm::length(a - t.from) + glm::length(b - t.to);
+		if (best < 0 || dist < best_dist) {
+			best      = static_cast<int>(k);
+			best_dist = dist;
+		}
+	}
+	return best;
+}
+
+bool HeadlessMover::NearTeleportEnd(const glm::vec3 &p, const glm::vec3 &end)
+{
+	return Flat(p, end) < SWIM_MATCH && std::fabs(p.z - end.z) < TELEPORT_MATCH_DZ;
+}
+
 bool HeadlessMover::OnTeleport(size_t i) const
 {
 	if (i == 0 || i >= m_path.size()) {
 		return false;  // (from where it starts: the route reaches the pad first)
 	}
-	auto same = [](const glm::vec3 &a, const glm::vec3 &b) { return glm::length(a - b) < SWIM_MATCH; };
-	for (const auto &t : Teleports()) {
-		if (same(m_path[i], t.to) && same(m_path[i - 1], t.from)) {
-			return true;
-		}
-	}
-	return false;
+	return TeleportLink(m_path[i - 1], m_path[i]) >= 0;
 }
 
 bool HeadlessMover::TeleportStep(const glm::vec3 &a, const glm::vec3 &b)
 {
-	constexpr float TELEPORT_STEP_DZ = 20.0f;
-	auto near = [&](const glm::vec3 &p, const glm::vec3 &q) {
-		return Flat(p, q) < SWIM_MATCH && std::fabs(p.z - q.z) < TELEPORT_STEP_DZ;
-	};
-	for (const auto &t : Teleports()) {
-		if (near(a, t.from) && near(b, t.to)) {
-			return true;
-		}
-	}
-	return false;
+	return TeleportLink(a, b) >= 0;
 }
 
 bool HeadlessMover::OnLadder(size_t i) const
@@ -734,11 +749,16 @@ void HeadlessMover::SwimOnSurface(const glm::vec3 &start)
 	};
 	// a link's ends stay put (a ladder out of the water, a pad, a jump: the steps are known by them)
 	auto link_end = [&](const glm::vec3 &p) {
-		for (const auto *links : {&Ladders(), &Teleports(), &Jumps(), static_cast<const std::vector<Jump> *>(&m_climbs)}) {
+		for (const auto *links : {&Ladders(), &Jumps(), static_cast<const std::vector<Jump> *>(&m_climbs)}) {
 			for (const auto &l : *links) {
 				if (glm::length(p - l.from) < SWIM_MATCH || glm::length(p - l.to) < SWIM_MATCH) {
 					return true;
 				}
+			}
+		}
+		for (const auto &t : Teleports()) {  // (matched as OnTeleport does: the floor's height, not the door's)
+			if (NearTeleportEnd(p, t.from) || NearTeleportEnd(p, t.to)) {
+				return true;
 			}
 		}
 		return false;
