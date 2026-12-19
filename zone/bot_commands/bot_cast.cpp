@@ -558,7 +558,13 @@ void bot_command_cast(Client* c, const Seperator* sep)
 			continue;
 		}
 		else if (by_spell_id) {
-			if (!bot_iter->CanUseBotSpell(chosen_spell_id)) {
+			// a spell of the bot's class at its level, also one its AI's list has passed by: Complete Heal leaves the cleric bots' list
+			// (bot_spells_entries) at 69, and the guild's raid chain orders it by id from level-70 clerics. Without this every such order
+			// was refused ("No bots are capable of casting [Complete Heal]"): no Complete Heal from the chain in any level-70 raid.
+			if (
+				!bot_iter->CanUseBotSpell(chosen_spell_id) &&
+				GetSpellLevel(chosen_spell_id, bot_iter->GetClass()) > bot_iter->GetLevel()
+			) {
 				continue;
 			}
 
