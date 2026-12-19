@@ -1747,6 +1747,10 @@ void Client::OPGMTrainSkill(const EQApplicationPacket *app)
 		if(AdjustedSkillLevel > 0)
 			Cost = AdjustedSkillLevel * AdjustedSkillLevel * AdjustedSkillLevel / 100;
 
+		// no money, no training: refuse before the point is given or spent
+		if (Cost && !TakeMoneyFromPP(Cost))
+			return;
+
 		IncreaseLanguageSkill(gmskill->skill_id);
 	}
 	else if (gmskill->skillbank == 0x00)
@@ -1850,6 +1854,10 @@ void Client::OPGMTrainSkill(const EQApplicationPacket *app)
 			if(AdjustedSkillLevel > 0)
 				Cost = AdjustedSkillLevel * AdjustedSkillLevel * AdjustedSkillLevel / 100;
 
+			// no money, no training: refuse before the point is given or spent
+			if (Cost && !TakeMoneyFromPP(Cost))
+				return;
+
 			SetSkill(skill, skilllevel + 1);
 
 
@@ -1878,9 +1886,6 @@ void Client::OPGMTrainSkill(const EQApplicationPacket *app)
 		QueuePacket(outapp);
 		safe_delete(outapp);
 	}
-
-	if(Cost)
-		TakeMoneyFromPP(Cost);
 
 	m_pp.points--;
 }
