@@ -810,6 +810,7 @@ RULE_BOOL(Bots, BotsIgnoreLevelBasedHasteCaps, false, "Ignores hard coded level 
 RULE_INT(Bots, BotsHasteCap, 100, "Haste cap for non-v3(over haste) haste")
 RULE_INT(Bots, BotsHastev3Cap, 25, "Haste cap for v3(over haste) haste")
 RULE_BOOL(Bots, CrossRaidBuffingAndHealing, true, "If True, bots will be able to cast on all raid members rather than just their raid group members. Default true.")
+RULE_BOOL(Bots, BeneficialOutsideGroupOrRaid, false, "A bot commanded to cast a beneficial spell (a heal, a buff) may cast it on any player, bot or their pet, not only on those in its owner's group or raid (fork). Players can heal anyone; the stock bot rule kept the groups beside a full raid from healing its tank. Default false: the stock rule")
 RULE_BOOL(Bots, CanCastIllusionsOnPets, false, "If True, bots will be able to cast spells that have an illusion effect on pets. Default false.")
 RULE_BOOL(Bots, CanCastPetOnlyOnOthersPets, false, "If True, bots will be able to cast pet only spells on other's pets. Default false.")
 RULE_BOOL(Bots, RequirePetAffinity, true, "If True, bots will be need to have the Pet Affinity AA to allow their pets to be hit with group spells.")
