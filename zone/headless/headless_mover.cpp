@@ -138,7 +138,8 @@ namespace {
 	constexpr float  FALL_DEADLY         = 9.0f;    // f this big or more kills (0x009c5b2c) ...
 	constexpr int    FALL_DEADLY_DAMAGE  = 200000;  // ... with this
 	constexpr float  FALL_SCALE          = 10.0f;   // else 10 f^2 (0x009c5b28)
-	constexpr int    FALL_LEVITATE_MAX   = 200;     // levitating, a fall doing less than this does none
+	// (levitating: none. The client's own check, none under 200 while levitating, is for a landing at speed; a levitating character
+	// drifts down and never lands at one: FallDamage)
 	constexpr int    FALL_HEROIC_DIV     = 1000;    // heroic agility h takes off h / (h + 1000) of it
 	constexpr int    REDUCE_FALL_EFFECT  = 228;     // spell effect 228 (ReduceFallDamage): Safe Fall's skill x it / 100 more off
 	// a route's drop (TooHigh): a step down deeper than this and steeper than FALL_STEEP is a fall (a walkable slope is at most 70 degrees,
@@ -1132,6 +1133,14 @@ int HeadlessMover::FallDamage(Client *me, float drop, bool *safe_fall)
 	if (!me || drop <= 0.0f || !RuleB(HeadlessClients, FallDamage)) {
 		return 0;
 	}
+	// levitating (or flying) a character doesn't fall, it drifts down, and its landing does no harm: as a drive, where levitation catches a
+	// fall (Floating). Taken as a free fall, the Sleeper's Tomb's wells, 342 and 219 deep, which a player goes down only levitating (the
+	// map's "Well down to Arbiter (need lev)"), were deadly to a levitating walker and its routes refused too_high (21 Dec 2026)
+	const auto fly = me->GetFlyMode();
+	if (fly == EQ::constants::GravityBehavior::Flying || fly == EQ::constants::GravityBehavior::Levitating ||
+		fly == EQ::constants::GravityBehavior::LevitateWhileRunning || me->FindType(SpellEffect::Levitate)) {
+		return 0;
+	}
 	// the landing speed, units a client tick, of a fall from `drop` above (the client checks speed <= -2.5 before it asks)
 	const float speed = std::sqrt(2.0f * FALL_GRAVITY * drop);
 	if (speed < FALL_MIN_SPEED) {
@@ -1157,11 +1166,6 @@ int HeadlessMover::FallDamage(Client *me, float drop, bool *safe_fall)
 			}
 		}
 		damage = std::max(0, damage);
-	}
-	const auto fly = me->GetFlyMode();
-	if (damage < FALL_LEVITATE_MAX && (fly == EQ::constants::GravityBehavior::Levitating || fly == EQ::constants::GravityBehavior::LevitateWhileRunning ||
-		me->FindType(SpellEffect::Levitate))) {
-		damage = 0;
 	}
 	return damage;
 }

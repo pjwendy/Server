@@ -385,7 +385,9 @@ client's at the fall's depth, `v = sqrt(2 x 0.55 x drop)` (its gravity, 0.55 a t
 the jump); then `f = (v - 2.5) + weight / 100 - 1.5` (weight in stones). `f` of 9 or more kills
 (200,000, a drop of about 150 units); otherwise `10 f^2`, less heroic agility's share
 (`h / (h + 1000)`), less Safe Fall (`skill + skill x effect 228 / 100`, and `OP_SafeFallSuccess` for
-its skill-up), none under 200 while levitating, none for the first landing after zoning in. It is
+its skill-up), none for the first landing after zoning in. Levitating or flying, none at all: the character drifts down
+rather than falls (as a `drive`, where levitation catches a fall), so a drop a player makes only levitating (the Sleeper's Tomb's
+wells, "need lev") is walked, and refused `too_high` only without it. It is
 reported with `OP_EnvDamage` (type 252), so the server's handler applies its own rules: no damage in
 water, `ReduceFallDamage`, GM status, invulnerability, death. Falls are a drive's off ledges and its
 jumps (from the jump's top), and a walk's drops: a jump link landing lower than it started, and a
