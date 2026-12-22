@@ -19,6 +19,7 @@
 
 #include "common/event/timer.h"
 #include "common/types.h"
+#include "zone/headless/no_route_memo.h"
 
 #include "glm/vec3.hpp"
 
@@ -245,7 +246,8 @@ private:
 	bool HandleLift(uint64 now);
 	// the zone's map shows a way straight there: floor all along, no step higher than a stair, and
 	// nothing in the way at body height
-	static bool StraightWalkable(const glm::vec3 &from, const glm::vec3 &to);
+	// refused: counted there instead of logged (StepOntoNavmesh's rings: fifty a try)
+	static bool StraightWalkable(const glm::vec3 &from, const glm::vec3 &to, int *refused = nullptr);
 	// standing in a hole in the navmesh (a rock, a corner it left out): step straight to the nearest
 	// spot a route starts from; true if m_path now goes there and on
 	bool StepOntoNavmesh(const glm::vec3 &pos, const glm::vec3 &destination);
@@ -267,6 +269,8 @@ private:
 	bool                   m_through     = false; // walk into zone lines (ZoneTo)
 	uint16                 m_sequence    = 0;
 	std::vector<NavNote>   m_notes;
+	NoRouteMemo            m_no_route;          // the last walk Start found no route for: asked again at once, answered at once
+	std::vector<NavNote>   m_no_route_notes;    // ... with its notes
 	std::unique_ptr<EQ::Timer> m_breath_timer;
 	int                    m_air = -1; // seconds of air left (-1: not counted yet, so full)
 	bool                   m_too_deep = false; // the last plan was refused for keeping the head under too long

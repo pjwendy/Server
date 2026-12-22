@@ -238,9 +238,11 @@ bool HeadlessMover::PlanRoute(const glm::vec3 &start, const glm::vec3 &destinati
 		// Ilvara's walk from Iceclad's succor point to the Eastern Wastes, 3 November: the straight way swims on top, the one round
 		// the mobs went through the deep water, and the walk failed with no way, a petition back to the same spot)
 		const size_t mobs = threats.size(); // (before the boats go in)
-		auto past_them = [&]() {
+		auto past_them = [&](bool say = true) {
 			Client *me = m_stream->GetClient();
-			LogHeadlessClient("[{}] the way round [{}] mobs is too deep or too hot: past them instead", me ? me->GetCleanName() : "?", mobs);
+			if (say) { // (not after "no way round": that said why, and this line said "too deep or too hot" under it, 22 Dec)
+				LogHeadlessClient("[{}] the way round [{}] mobs is too deep or too hot: past them instead", me ? me->GetCleanName() : "?", mobs);
+			}
 			m_avoid    = false;
 			m_too_deep = false;
 			m_too_hot  = false;
@@ -354,7 +356,7 @@ bool HeadlessMover::PlanRoute(const glm::vec3 &start, const glm::vec3 &destinati
 				Client *me = m_stream->GetClient();
 				LogHeadlessClient("[{}] no way round [{}] mobs to [{:.1f}, {:.1f}, {:.1f}]: past them instead", me ? me->GetCleanName() : "?",
 					mobs, destination.x, destination.y, destination.z);
-				return past_them();
+				return past_them(false);
 			}
 			if (short_of_it) {
 				LogHeadlessClient(
@@ -879,7 +881,7 @@ bool HeadlessMover::TooLongUnder(const glm::vec3 &start)
 	return false;
 }
 
-bool HeadlessMover::StraightWalkable(const glm::vec3 &from, const glm::vec3 &to)
+bool HeadlessMover::StraightWalkable(const glm::vec3 &from, const glm::vec3 &to, int *refused)
 {
 	if (!zone->zonemap) {
 		return false;
@@ -895,6 +897,10 @@ bool HeadlessMover::StraightWalkable(const glm::vec3 &from, const glm::vec3 &to)
 		const float     floor = FloorBelow(above);
 		const float rise = floor - prev.z;
 		if (floor == above.z || rise > STRAIGHT_RISE || rise < -STRAIGHT_DROP) {
+			if (refused) {
+				++*refused;
+				return false;
+			}
 			LogHeadlessClient("straight walk to [{:.0f}, {:.0f}]: {} at [{:.0f}, {:.0f}] ({:.0f} of {:.0f} units, floor {:.1f} after {:.1f})",
 				to.x, to.y, floor == above.z ? "no floor" : (rise > 0 ? "a step too high" : "too far down"), above.x, above.y, d, total, floor, prev.z);
 			return false; // no floor (a drop) or a step too high (a wall or a cliff)
@@ -903,6 +909,10 @@ bool HeadlessMover::StraightWalkable(const glm::vec3 &from, const glm::vec3 &to)
 		// stepping down off a ledge: look level from where we are (the ledge's own edge isn't in the way)
 		const glm::vec3 look = rise < 0.0f ? glm::vec3(here.x, here.y, prev.z) : here;
 		if (!zone->zonemap->CheckLoS(prev + glm::vec3(0, 0, BODY_HEIGHT), look + glm::vec3(0, 0, BODY_HEIGHT))) {
+			if (refused) {
+				++*refused;
+				return false;
+			}
 			LogHeadlessClient("straight walk to [{:.0f}, {:.0f}]: something in the way at [{:.0f}, {:.0f}, {:.0f}] ({:.0f} of {:.0f} units)",
 				to.x, to.y, here.x, here.y, here.z, d, total);
 			return false; // something in the way
@@ -923,6 +933,9 @@ bool HeadlessMover::StepOntoNavmesh(const glm::vec3 &pos, const glm::vec3 &desti
 	// Qeynos's canal, the bank 8 units off: walked from the canal's bed, the bank was a wall)
 	const bool wet = zone->HasWaterMap() && zone->watermap->InLiquid(pos);
 	const char *who = m_stream->GetClient() ? m_stream->GetClient()->GetCleanName() : "?";
+	// the rings' straight walks refused are counted, not each logged: fifty lines a try ("straight walk to ...: something in the way"),
+	// 3,300 every ten seconds while Korrin's walk was asked again and again from a cut-off strip (eq1's Halls of Honor, 22 Dec)
+	int refused = 0;
 	for (float r = OFF_MESH_STEP; r <= (wet ? SWIM_OUT_MAX : OFF_MESH_MAX); r += OFF_MESH_STEP) {
 		const int directions = wet ? std::max(OFF_MESH_DIRECTIONS, static_cast<int>(std::ceil(6.2831853f * r / SWIM_OUT_SPACING)))
 								   : OFF_MESH_DIRECTIONS;
@@ -944,7 +957,7 @@ bool HeadlessMover::StepOntoNavmesh(const glm::vec3 &pos, const glm::vec3 &desti
 				}
 				spot.z = h;
 			}
-			else if ((spot.z = FloorBelow(spot)) == pos.z + STRAIGHT_RISE || !StraightWalkable(pos, spot) ||
+			else if ((spot.z = FloorBelow(spot)) == pos.z + STRAIGHT_RISE || !StraightWalkable(pos, spot, &refused) ||
 					 !PlanRoute(spot, destination, m_through)) {
 				continue;
 			}
@@ -955,6 +968,10 @@ bool HeadlessMover::StepOntoNavmesh(const glm::vec3 &pos, const glm::vec3 &desti
 			m_jump_at.insert(m_jump_at.begin(), false);
 			return true;
 		}
+	}
+	if (refused > 0) {
+		LogHeadlessClient("[{}] no step onto the navmesh from [{:.0f}, {:.0f}, {:.0f}] within [{:.0f}] units: [{}] straight walks there refused",
+			who, pos.x, pos.y, pos.z, wet ? SWIM_OUT_MAX : OFF_MESH_MAX, refused);
 	}
 	if (!wet) {
 		return false;
@@ -1483,6 +1500,13 @@ std::string HeadlessMover::Start(const glm::vec3 &destination, bool through_zone
 	m_quiet = false; // (the runner's walk now, not ours)
 
 	const glm::vec3 start(me->GetX(), me->GetY(), me->GetZ());
+	const uint64    now = Timer::GetCurrentTime();
+	if (m_no_route.Held(start, destination, through_zone_lines, s_files_generation, now)) {
+		// the walk that just had no route, asked again from where it failed: the same answer at once, unplanned and unlogged (NoRouteMemo)
+		m_notes = m_no_route_notes;
+		m_on_done(Result::NoPath, start);
+		return "";
+	}
 	m_too_deep  = false;
 	m_too_hot   = false;
 	m_too_high  = false;
@@ -1521,11 +1545,20 @@ std::string HeadlessMover::Start(const glm::vec3 &destination, bool through_zone
 			else {
 				NoteNoRoute(start, destination);
 			}
+			m_no_route.Failed(start, destination, through_zone_lines, s_files_generation, now);
+			m_no_route_notes = m_notes;
+			if (m_no_route.Failures() > 1) {
+				LogHeadlessClient("[{}] still no route from [{:.0f}, {:.0f}, {:.0f}] to [{:.1f}, {:.1f}, {:.1f}]: planned [{}] times, [{}] asks "
+					"answered at once between; the same walk now answered at once for [{}] s", me->GetCleanName(), start.x, start.y, start.z,
+					destination.x, destination.y, destination.z, m_no_route.Failures(), m_no_route.HeldBefore(), m_no_route.HoldMs() / 1000);
+			}
 			m_on_done(Result::NoPath, start);
 			return "";
 		}
 	}
 
+	m_no_route.Clear();
+	m_no_route_notes.clear();
 	Go(me, start);
 
 	float route_length = 0.0f;
