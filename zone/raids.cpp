@@ -624,6 +624,18 @@ void Raid::RaidGroupSay(const char *msg, Client *c, uint8 language, uint8 lang_s
 
 	worldserver.SendPacket(pack);
 	safe_delete(pack);
+
+	// Skills:SelfLanguageLearning: a group's message reaches its sender too (Group::GroupMessage), whose own skill then gets the
+	// listener's chance (Client::ChannelMessageSend); a raid group's goes through world to the others only (ServerOP_RaidGroupSay
+	// skips the sender), so in a raid a speaker never trained its own. The same chance here.
+	if (
+		RuleB(Skills, SelfLanguageLearning) &&
+		EQ::ValueWithin(language, Language::CommonTongue, Language::Unknown27) &&
+		c->GetLanguageSkill(language) < Language::MaxValue &&
+		c->GetLanguageSkill(language) <= lang_skill
+	) {
+		c->CheckLanguageSkillIncrease(language, lang_skill);
+	}
 }
 
 uint32 Raid::GetPlayerIndex(const char *name)
