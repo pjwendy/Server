@@ -201,6 +201,7 @@ auto-attack
 | `channel` | [ChatChannel](#chatchannel) | 1 |  |
 | `text` | string | 2 | in say, "#..." are GM commands and "^..." bot commands, as for players |
 | `to` | string | 3 | tell recipient |
+| `language` | uint32 | 4 | the language spoken (EQ's language ids: 0 Common Tongue, 12 Elder Elvish, 14 Goblin ... 27), as a player's /language picks it; the server takes the character's own skill in it (character_languages), never a skill sent. A quest NPC that answers only in a language (e.language / $langid) hears it; group chat in a language trains the listeners' skill in it (Skills:SelfLanguageLearning: the speaker's own too) |
 
 ### SitCommand
 

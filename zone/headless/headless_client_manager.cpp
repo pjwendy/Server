@@ -1055,6 +1055,9 @@ std::string HeadlessClientManager::Execute(const std::string &session_id, Sessio
 			if (chat.channel() == eqheadless::CHAT_TELL && chat.to().empty()) {
 				return "a tell needs a recipient";
 			}
+			if (chat.language() > Language::Unknown27) {
+				return fmt::format("no language {} (0-{})", chat.language(), Language::Unknown27);
+			}
 			if (chat.channel() == eqheadless::CHAT_SAY && chat.text()[0] == '^' && !RuleB(HeadlessClients, AllowBots)) {
 				return "bot commands are turned off for headless characters (HeadlessClients:AllowBots)";
 			}
@@ -1063,9 +1066,10 @@ std::string HeadlessClientManager::Execute(const std::string &session_id, Sessio
 			auto *cm = reinterpret_cast<ChannelMessage_Struct *>(app->pBuffer);
 			strn0cpy(cm->targetname, chat.to().c_str(), sizeof(cm->targetname));
 			strn0cpy(cm->sender, me->GetName(), sizeof(cm->sender));
-			cm->language          = Language::CommonTongue;
+			// as a player's client: the language picked, and its skill sent for show only (Handle_OP_ChannelMessage takes the character's own)
+			cm->language          = chat.language();
 			cm->chan_num          = static_cast<uint32>(chat.channel());
-			cm->skill_in_language = Language::MaxValue;
+			cm->skill_in_language = me->GetLanguageSkill(static_cast<uint8>(chat.language()));
 			memcpy(cm->message, chat.text().c_str(), chat.text().size() + 1);
 			stream->Inject(app);
 			return "";
