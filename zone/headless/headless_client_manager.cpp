@@ -33,6 +33,7 @@
 #include "zone/bot.h"
 #include "zone/client.h"
 #include "zone/corpse.h"
+#include "zone/dynamic_zone.h"
 #include "zone/entity.h"
 #include "zone/groups.h"
 #include "zone/raids.h"
@@ -1084,6 +1085,27 @@ std::string HeadlessClientManager::Execute(const std::string &session_id, Sessio
 			sa->type      = AppearanceType::Animation;
 			sa->parameter = cmd.sit().sit() ? Animation::Sitting : Animation::Standing;
 			stream->Inject(app);
+			return "";
+		}
+		case eqheadless::Command::kDuck: {
+			// the client's duck key: a crouch (Animation::Crouching) or back up, as OP_SpawnAppearance
+			if (cmd.duck().duck() && session.mover) {
+				session.mover->Stop(HeadlessMover::Result::Stopped);
+			}
+			auto app = new EQApplicationPacket(OP_SpawnAppearance, sizeof(SpawnAppearance_Struct));
+			auto *sa = reinterpret_cast<SpawnAppearance_Struct *>(app->pBuffer);
+			sa->spawn_id  = me->GetID();
+			sa->type      = AppearanceType::Animation;
+			sa->parameter = cmd.duck().duck() ? Animation::Crouching : Animation::Standing;
+			stream->Inject(app);
+			return "";
+		}
+		case eqheadless::Command::kDzQuit: {
+			// /dzquit (OP_DzQuit): out of our expedition; inside its zone the server moves us out after its removal delay
+			if (!me->GetExpedition()) {
+				return "not in an expedition";
+			}
+			stream->Inject(new EQApplicationPacket(OP_DzQuit, 0));
 			return "";
 		}
 		case eqheadless::Command::kInvite: {
@@ -2209,6 +2231,40 @@ void HeadlessClientManager::OnOutgoing(const std::string &session_id, const EQAp
 			it->second.stream->Inject(answer);
 			return;
 		}
+		case OP_DzExpeditionInvite: {
+			// an expedition invite (/dzadd): the client's half is the accept box. Accepted from a guildmate or a GM, as a raid invite;
+			// anyone else's is declined. (An expedition's request takes the requester's group or raid in without an invite)
+			Client *me = it->second.stream->GetClient();
+			if (!me || app->size < sizeof(ExpeditionInvite_Struct)) {
+				return;
+			}
+			const auto *inv = reinterpret_cast<const ExpeditionInvite_Struct *>(app->pBuffer);
+			const std::string inviter_name(inv->inviter_name, strnlen(inv->inviter_name, sizeof(inv->inviter_name)));
+			bool ok = false;
+			if (Client *inviter = entity_list.GetClientByName(inviter_name.c_str())) {
+				ok = inviter->GetGM() || (me->GuildID() != GUILD_NONE && inviter->GuildID() == me->GuildID());
+			} else {  // (in another zone: the guild and the account's status from the database)
+				auto r = database.QueryDatabase(fmt::format(
+					"SELECT COALESCE(m.guild_id, 0), a.status FROM character_data c JOIN account a ON a.id = c.account_id "
+					"LEFT JOIN guild_members m ON m.char_id = c.id WHERE c.name = '{}' LIMIT 1", Strings::Escape(inviter_name)));
+				if (r.Success() && r.RowCount()) {
+					auto row = r.begin();
+					ok = Strings::ToInt(row[1]) >= AccountStatus::GMAdmin ||
+						 (me->GuildID() != GUILD_NONE && Strings::ToUnsignedInt(row[0]) == me->GuildID());
+				}
+			}
+			LogHeadlessClient("[{}] expedition invite to [{}] from [{}]: {}", me->GetCleanName(), inv->expedition_name, inviter_name,
+				ok ? "accepted" : "declined (not a guildmate)");
+			auto answer = new EQApplicationPacket(OP_DzExpeditionInviteResponse, sizeof(ExpeditionInviteResponse_Struct));
+			auto *rs = reinterpret_cast<ExpeditionInviteResponse_Struct *>(answer->pBuffer);
+			rs->dz_zone_id     = inv->dz_zone_id;
+			rs->dz_instance_id = inv->dz_instance_id;
+			rs->accepted       = ok ? 1 : 0;
+			rs->swapping       = inv->swapping;
+			strn0cpy(rs->swap_name, inv->swap_name, sizeof(rs->swap_name));
+			it->second.stream->Inject(answer);
+			return;
+		}
 		case OP_RequestClientZoneChange: {
 			// the server wants us elsewhere (#zone, #goto, summon, port): the client's half is to
 			// ask to zone with OP_ZoneChange or, within the zone, simply to be there
@@ -3260,6 +3316,33 @@ void HeadlessClientManager::Publish(const std::string &session_id, bool snapshot
 	self->set_max_air(HeadlessMover::MaxAir(me));
 	self->set_in_water(InWater(me));
 	self->set_mounted(me->GetHorseId() != 0);
+	self->set_ducking(me->GetAppearance() == eaCrouching);
+	if (DynamicZone *dz = me->GetExpedition()) {
+		auto *ex = self->mutable_expedition();
+		ex->set_id(dz->GetID());
+		ex->set_name(dz->GetName());
+		ex->set_zone(ShortName(dz->GetZoneID()));
+		ex->set_zone_id(dz->GetZoneID());
+		ex->set_instance_id(dz->GetInstanceID());
+		ex->set_leader(dz->GetLeaderName());
+		for (const auto &m : dz->GetMembers()) {
+			ex->add_members(m.name);
+		}
+		ex->set_seconds_left(dz->GetSecondsRemaining());
+		ex->set_locked(dz->IsLocked());
+		ex->set_min_players(dz->GetMinPlayers());
+		ex->set_max_players(dz->GetMaxPlayers());
+	}
+	for (const auto &lockout : me->GetDzLockouts()) {
+		if (lockout.IsExpired()) {
+			continue;
+		}
+		auto *lo = self->add_lockouts();
+		lo->set_expedition(lockout.DzName());
+		lo->set_event(lockout.Event());
+		lo->set_seconds_left(lockout.GetSecondsRemaining());
+		lo->set_replay(lockout.IsReplay());
+	}
 	self->set_air(session.mover ? session.mover->Air() : HeadlessMover::MaxAir(me));
 	if (zone) {
 		TimeOfDay_Struct tod{};

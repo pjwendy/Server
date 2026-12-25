@@ -16,6 +16,8 @@ Every frame is a 4-byte big-endian length, then the protobuf message. The progra
 - [AttackCommand](#attackcommand)
 - [ChatCommand](#chatcommand)
 - [SitCommand](#sitcommand)
+- [DuckCommand](#duckcommand)
+- [DzQuitCommand](#dzquitcommand)
 - [MoveToCommand](#movetocommand)
 - [StopCommand](#stopcommand)
 - [DriveCommand](#drivecommand)
@@ -85,6 +87,8 @@ Every frame is a 4-byte big-endian length, then the protobuf message. The progra
 - [SpawnType](#spawntype)
 - [Spawn](#spawn)
 - [Self](#self)
+- [Expedition](#expedition)
+- [Lockout](#lockout)
 - [Gem](#gem)
 - [Buff](#buff)
 - [BookSpell](#bookspell)
@@ -210,6 +214,20 @@ false stands up
 | Field | Type | # | Notes |
 |---|---|---|---|
 | `sit` | bool | 1 |  |
+
+### DuckCommand
+
+crouch (duck, as the client's duck key) or stand back up: the Muramite Proving Grounds' Foresight trial asks a client to "duck" (chambersc: its emote, then a check of the appearance). Sitting or ducking ends a walk false stands up
+
+| Field | Type | # | Notes |
+|---|---|---|---|
+| `duck` | bool | 1 |  |
+
+### DzQuitCommand
+
+leave your expedition (dynamic zone), as /dzquit: you are out of it at once; inside its zone the server moves you to its safe return (else your bind) after DynamicZone:ClientRemovalDelayMS. Refused with why when you are in none. An expedition's members come with its request (the requester's group or raid, clients only: bots aren't members and don't count toward its players) or by an invite; a headless character invited (/dzadd) by a guildmate or a GM accepts by itself, as a raid invite. Self.expedition is the one you are in
+
+*(no fields)*
 
 ### MoveToCommand
 
@@ -662,6 +680,8 @@ Which NPCs are spawned in a zone right now (instance 0), by name: read-only, any
 | `spawn_query` | [SpawnQueryCommand](#spawnquerycommand) | 46 | (one of `action`) |
 | `train_skill` | [TrainSkillCommand](#trainskillcommand) | 47 | (one of `action`) |
 | `alt_activate` | [AltActivateCommand](#altactivatecommand) | 48 | (one of `action`) |
+| `duck` | [DuckCommand](#duckcommand) | 49 | (one of `action`) |
+| `dz_quit` | [DzQuitCommand](#dzquitcommand) | 50 | (one of `action`) |
 
 ### CommandResult
 
@@ -969,6 +989,36 @@ client -> server the program ends the session on purpose: the character is logge
 | `gear_resists` | [Resists](#resists) | 44 | the same without our buffs (base, gear, AAs): what a raid's readiness counts, its own buffs added |
 | `in_water` | bool | 45 | in water (the zone's water map at our position: swimming, the head above or under it) |
 | `mounted` | bool | 46 | on a mount (a horse, a drogmor: Client::GetHorseId; the server moves us at its speed, and a mount meditates as sitting) |
+| `expedition` | [Expedition](#expedition) | 47 | the expedition (dynamic zone) we are a member of; unset when in none |
+| `lockouts` | repeated [Lockout](#lockout) | 48 | our expedition lockouts not yet run out (replay and event timers), as /dzlistlockouts |
+| `ducking` | bool | 49 | crouched (DuckCommand) |
+
+### Expedition
+
+an expedition (dynamic zone: an instance of `zone` made for its members by a quest's CreateExpedition). Its members enter by the way its script gives (a door, a zone line, an NPC's proximity: MovePCDynamicZone); in its zone, ZoneInfo.instance_id is its instance_id
+
+| Field | Type | # | Notes |
+|---|---|---|---|
+| `id` | uint32 | 1 | the dynamic zone's id |
+| `name` | string | 2 | "Sewers of Nihilia, The Purifying Plant" |
+| `zone` | string | 3 | its zone's short name |
+| `zone_id` | uint32 | 4 |  |
+| `instance_id` | uint32 | 5 |  |
+| `leader` | string | 6 |  |
+| `members` | repeated string | 7 | every member's name, ourselves too |
+| `seconds_left` | uint32 | 8 | till the instance ends (its members are then moved to the safe return) |
+| `locked` | bool | 9 | no new members (an event's start locks some) |
+| `min_players` | uint32 | 10 |  |
+| `max_players` | uint32 | 11 |  |
+
+### Lockout
+
+| Field | Type | # | Notes |
+|---|---|---|---|
+| `expedition` | string | 1 | the expedition's name |
+| `event` | string | 2 | the event; "Replay Timer" for the expedition's own replay lockout |
+| `seconds_left` | uint32 | 3 |  |
+| `replay` | bool | 4 | a replay lockout: no new expedition of this name till it runs out |
 
 ### Gem
 

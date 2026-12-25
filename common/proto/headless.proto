@@ -88,6 +88,14 @@ message ChatCommand {
   uint32      language = 4;
 }
 message SitCommand    { bool sit = 1; }                // false stands up
+// crouch (duck, as the client's duck key) or stand back up: the Muramite Proving Grounds' Foresight trial asks a client to "duck"
+// (chambersc: its emote, then a check of the appearance). Sitting or ducking ends a walk
+message DuckCommand   { bool duck = 1; }                // false stands up
+// leave your expedition (dynamic zone), as /dzquit: you are out of it at once; inside its zone the server moves you to its safe return
+// (else your bind) after DynamicZone:ClientRemovalDelayMS. Refused with why when you are in none. An expedition's members come with its
+// request (the requester's group or raid, clients only: bots aren't members and don't count toward its players) or by an invite; a
+// headless character invited (/dzadd) by a guildmate or a GM accepts by itself, as a raid invite. Self.expedition is the one you are in
+message DzQuitCommand {}
 
 // Walk to a point along the zone's navmesh at the character's legal run speed, sending the
 // same position updates a real client sends. Progress shows in Self; a MoveEvent reports the end.
@@ -304,6 +312,8 @@ message Command {
     SpawnQueryCommand     spawn_query     = 46;
     TrainSkillCommand     train_skill     = 47;
     AltActivateCommand    alt_activate    = 48;
+    DuckCommand           duck            = 49;
+    DzQuitCommand         dz_quit         = 50;
   }
 }
 
@@ -588,6 +598,32 @@ message Self {
   Resists         gear_resists = 44; // the same without our buffs (base, gear, AAs): what a raid's readiness counts, its own buffs added
   bool            in_water     = 45; // in water (the zone's water map at our position: swimming, the head above or under it)
   bool            mounted      = 46; // on a mount (a horse, a drogmor: Client::GetHorseId; the server moves us at its speed, and a mount meditates as sitting)
+  Expedition      expedition   = 47; // the expedition (dynamic zone) we are a member of; unset when in none
+  repeated Lockout lockouts    = 48; // our expedition lockouts not yet run out (replay and event timers), as /dzlistlockouts
+  bool            ducking      = 49; // crouched (DuckCommand)
+}
+
+// an expedition (dynamic zone: an instance of `zone` made for its members by a quest's CreateExpedition). Its members enter by the way its
+// script gives (a door, a zone line, an NPC's proximity: MovePCDynamicZone); in its zone, ZoneInfo.instance_id is its instance_id
+message Expedition {
+  uint32 id           = 1;  // the dynamic zone's id
+  string name         = 2;  // "Sewers of Nihilia, The Purifying Plant"
+  string zone         = 3;  // its zone's short name
+  uint32 zone_id      = 4;
+  uint32 instance_id  = 5;
+  string leader       = 6;
+  repeated string members = 7;  // every member's name, ourselves too
+  uint32 seconds_left = 8;  // till the instance ends (its members are then moved to the safe return)
+  bool   locked       = 9;  // no new members (an event's start locks some)
+  uint32 min_players  = 10;
+  uint32 max_players  = 11;
+}
+
+message Lockout {
+  string expedition   = 1;  // the expedition's name
+  string event        = 2;  // the event; "Replay Timer" for the expedition's own replay lockout
+  uint32 seconds_left = 3;
+  bool   replay       = 4;  // a replay lockout: no new expedition of this name till it runs out
 }
 
 message Gem {
