@@ -18,7 +18,7 @@ database table, `headless_client_tokens`, is created by world when it starts.
 
 | Commit | Fix |
 |---|---|
-| [9ca12252f](https://github.com/pjwendy/Server/commit/9ca12252f) | `NPC::Death` refused a death in the 10 s after a zone resumes from its saved state and left the NPC at 0 HP; melee never damages a mob at 0 (`!other->HasDied()`), so it stayed up for good and kept whatever hated it engaged (a quest NPC refused every hand-in "they're fighting"). Now it is left at 1 HP and dies to the next hit after the window. |
+| [9ca12252f](https://github.com/pjwendy/Server/commit/9ca12252f) | `NPC::Death` refused a death in the 10 s after a zone resumes from its saved state and left the NPC at 0 HP; an NPC's melee never damages a mob at 0 (`NPC::Attack`'s `!other->HasDied()`), so it stayed up for good and kept whatever hated it engaged (a quest NPC refused every hand-in "they're fighting"). Now it is left at 1 HP and dies to the next hit after the window. |
 | [f5cad90b2](https://github.com/pjwendy/Server/commit/f5cad90b2) | `EntityList::RezzAllCorpsesByCharID` (summon-and-rez all corpses) now marks each corpse resurrected in the database (`MarkCorpseAsResurrected`), as the client's rez does: they read as unraised before. |
 | [3697f71](https://github.com/pjwendy/Server/commit/3697f7187) | A zone crashed when a raid-grouped bot with no stored raid finished a group spell. |
 | [4e30240](https://github.com/pjwendy/Server/commit/4e302400a) | A zone crashed on a character with an empty mail key. |
