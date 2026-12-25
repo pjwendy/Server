@@ -42,6 +42,7 @@ database table, `headless_client_tokens`, is created by world when it starts.
 | [ab7fd7c](https://github.com/pjwendy/Server/commit/ab7fd7cfc) | Languages: with `Skills:SelfLanguageLearning` a group's chat trains the speaker's own language skill (`Group::GroupMessage` hands it back to the sender), but a raid group's chat goes through world to the others only, so in a raid nobody trained a language by speaking it. `Raid::RaidGroupSay` gives the speaker the same chance. |
 | [66a8006](https://github.com/pjwendy/Server/commit/66a80061a) | Doors: `HandleClick` counted a door as open only when it had no destination zone, though only open types 57 and 58 teleport, so 263 doors in ProjectEQ's data that carry one (Veeshan's Peak's drawbridges) moved for clients but stayed shut on the server: their close timer never ran and nothing waiting for them to open saw it. |
 | [ae52296](https://github.com/pjwendy/Server/commit/ae522961d) | A global `#reload` of something no zone needs booted (rules, logs, quests, ...) no longer dereferences the null zone of an idle zone process (`WorldServer::ProcessReload`). |
+| [4980f84](https://github.com/pjwendy/Server/commit/4980f8457) | Tasks: accepting an offer whose NPC had since died or depopped dereferenced a null entity (`ClientTaskState::CanAcceptNewTask`: `entity_list.GetID(...)->CastToNPC()`, unchecked); the accept is now refused, as the check after it meant. |
 
 ## Fixes taken early from upstream's `develop`
 
@@ -116,6 +117,7 @@ For every player's bots, not only headless characters'. The commands and behavio
 | [3abdb60](https://github.com/pjwendy/Server/commit/3abdb601f) | A headless character's corpse is consented to its guild when it is made (`HeadlessClients:ConsentGuildCorpses`). |
 | [3240ec2](https://github.com/pjwendy/Server/commit/3240ec293) | `Object::IsGroundSpawnUp`, for the module's pick-up of a ground spawn by item id (`ClickObjectCommand.item_id`). |
 | [a726a47](https://github.com/pjwendy/Server/commit/a726a473f) | The module's pick pockets (`AbilityCommand` 48, `PickPocketEvent`) and guildmaster training (`TrainSkillCommand`), for the rogues' epic parchments: they inject the client's own packets (`OP_PickPocket`, `OP_GMTraining`/`OP_GMTrainSkill`/`OP_GMEndTraining`), so upstream's handlers and rules (`Character:UseStackablePickPocketing`, the skill caps) decide; nothing outside `zone/headless/` and the `.proto` changed. |
+| [a38bafd](https://github.com/pjwendy/Server/commit/a38bafdb4) | `ClientTaskState::GetLastOffers` and `GetActiveTaskSlot`, read-only, for the module's task window (`Self.task_offers`, `Self.tasks`; `TaskAcceptCommand` and `TaskQuitCommand` inject the client's `OP_AcceptNewTask` and `OP_CancelTask`, so upstream's checks decide). |
 
 ## Build
 
