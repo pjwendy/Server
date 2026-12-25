@@ -41,6 +41,7 @@ database table, `headless_client_tokens`, is created by world when it starts.
 | [d461ae3](https://github.com/pjwendy/Server/commit/d461ae309) | Doors: with any item on the cursor `HandleClick` took it for a lockpick and never reached the keyring check, so a door or teleport pad whose key was only on the keyring refused (the Plane of Sky's island pads). |
 | [ab7fd7c](https://github.com/pjwendy/Server/commit/ab7fd7cfc) | Languages: with `Skills:SelfLanguageLearning` a group's chat trains the speaker's own language skill (`Group::GroupMessage` hands it back to the sender), but a raid group's chat goes through world to the others only, so in a raid nobody trained a language by speaking it. `Raid::RaidGroupSay` gives the speaker the same chance. |
 | [66a8006](https://github.com/pjwendy/Server/commit/66a80061a) | Doors: `HandleClick` counted a door as open only when it had no destination zone, though only open types 57 and 58 teleport, so 263 doors in ProjectEQ's data that carry one (Veeshan's Peak's drawbridges) moved for clients but stayed shut on the server: their close timer never ran and nothing waiting for them to open saw it. |
+| [ae52296](https://github.com/pjwendy/Server/commit/ae522961d) | A global `#reload` of something no zone needs booted (rules, logs, quests, ...) no longer dereferences the null zone of an idle zone process (`WorldServer::ProcessReload`). |
 
 ## Fixes taken early from upstream's `develop`
 
