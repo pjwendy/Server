@@ -16565,26 +16565,9 @@ void Client::Handle_OP_TargetCommand(const EQApplicationPacket *app)
 	// Locate and cache new target
 	ClientTarget_Struct* ct = (ClientTarget_Struct*)app->pBuffer;
 
-	bool can_target=false;
 	Mob *nt = entity_list.GetMob(ct->new_target);
 
-	if (nt == this) {
-		can_target = true;  // a client can always target itself (its own invisibility made it unseen to itself: /target self refused)
-	}
-	else if (nt) {
-		if (GetGM() || (!nt->IsInvisible(this) && (DistanceSquared(m_Position, nt->GetPosition()) <= TARGETING_RANGE*TARGETING_RANGE))) {
-			if (nt->GetBodyType() == BodyType::NoTarget2 ||
-				nt->GetBodyType() == BodyType::Special ||
-				nt->GetBodyType() == BodyType::NoTarget) {
-				can_target = false;
-			}
-			else {
-				can_target = true;
-			}
-		}
-	}
-
-	if (can_target) {
+	if (CanTargetMob(nt)) {
 		QueuePacket(app);
 	}
 	else {
@@ -16596,6 +16579,27 @@ void Client::Handle_OP_TargetCommand(const EQApplicationPacket *app)
 		QueuePacket(outapp);
 		safe_delete(outapp);
 	}
+}
+
+bool Client::CanTargetMob(Mob* target)
+{
+	if (!target) {
+		return false;
+	}
+
+	if (target == this) {
+		return true;  // a client can always target itself (its own invisibility made it unseen to itself: /target self refused)
+	}
+
+	if (!GetGM() && (target->IsInvisible(this) || DistanceSquared(m_Position, target->GetPosition()) > TARGETING_RANGE * TARGETING_RANGE)) {
+		return false;
+	}
+
+	return (
+		target->GetBodyType() != BodyType::NoTarget2 &&
+		target->GetBodyType() != BodyType::Special &&
+		target->GetBodyType() != BodyType::NoTarget
+	);
 }
 
 void Client::Handle_OP_TargetMouse(const EQApplicationPacket *app)
