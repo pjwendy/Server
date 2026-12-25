@@ -4592,7 +4592,10 @@ void WorldServer::ProcessReload(const ServerReload::Request& request)
 		}
 	}
 
-	zone->SendReloadMessage(ServerReload::GetName(request.type));
+	// a reload that doesn't need a booted zone (rules, opcodes, logs, ...) also reaches the idle zone processes, which have no zone
+	if (zone) {
+		zone->SendReloadMessage(ServerReload::GetName(request.type));
+	}
 
 	switch (request.type) {
 		case ServerReload::Type::AAData:
