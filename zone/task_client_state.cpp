@@ -2539,7 +2539,10 @@ bool ClientTaskState::CanAcceptNewTask(Client* client, int task_id, int npc_enti
 		return false;
 	}
 
-	NPC* npc = entity_list.GetID(it->npc_entity_id)->CastToNPC();
+	// the offering NPC may be gone (killed, depopped) or its entity id taken by another entity since the offer: GetID returns null
+	// then, and CastToNPC on it (or on a non-NPC) is undefined
+	Entity* entity = entity_list.GetID(it->npc_entity_id);
+	NPC* npc = entity && entity->IsNPC() ? entity->CastToNPC() : nullptr;
 	if (!npc) // client window disappears in this case
 	{
 		LogTasks("Client [{}] accepted task [{}] from missing npc", client->GetName(), task_id);
