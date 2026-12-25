@@ -83,6 +83,8 @@ For every player's bots, not only headless characters'. The commands and behavio
 | [fc62a25](https://github.com/pjwendy/Server/commit/fc62a251d) | A bot following its owner out of a fight runs at its owner's speed when that is faster (`Bot::FollowRunspeed`). |
 | [7679343](https://github.com/pjwendy/Server/commit/7679343bc) | An idle bot starts no buff while its owner is on the move. |
 | [d67efc4](https://github.com/pjwendy/Server/commit/d67efc410) | Bots skip a character under a headless `heal_hold` as a heal target (an entity variable the module sets; nothing else sets it). |
+| [f620f49](https://github.com/pjwendy/Server/commit/f620f49ed) | `Bots:BeneficialOutsideGroupOrRaid` (default off): a bot's commanded beneficial cast takes any player, bot or their pet, not only those in its owner's group or raid. |
+| [ff69975](https://github.com/pjwendy/Server/commit/ff69975c4) | `Bots:CommandExplicitTarget` (default off): `^cast ... targetid <entity id>` casts on that spawn instead of the commander's target, checked as the commander's /target would be (`Client::CanTargetMob`, factored out of `Handle_OP_TargetCommand`); the commander keeps its own target. |
 
 ## Pathing and navmeshes
 
