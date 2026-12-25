@@ -99,6 +99,9 @@ public:
 	void KickPlayersSharedTask(Client* client);
 	void LockSharedTask(Client* client, bool lock);
 	void ClearLastOffers() { m_last_offers.clear(); }
+	// (the headless module's reads: the last selector's offers, and each active task slot: 0 the solo task, 1 the shared task, 2.. quests)
+	const std::vector<TaskOffer>& GetLastOffers() const { return m_last_offers; }
+	const ClientTaskInformation* GetActiveTaskSlot(int i) const { return i >= 0 && i < MAXACTIVEQUESTS + 2 ? &m_active_tasks[i] : nullptr; }
 	bool CanAcceptNewTask(Client* client, int task_id, int npc_entity_id) const;
 	bool HasExploreTask(Client* client) const;
 	void EndSharedTask(Client* client, bool send_fail);

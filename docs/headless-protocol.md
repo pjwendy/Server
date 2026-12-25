@@ -18,6 +18,8 @@ Every frame is a 4-byte big-endian length, then the protobuf message. The progra
 - [SitCommand](#sitcommand)
 - [DuckCommand](#duckcommand)
 - [DzQuitCommand](#dzquitcommand)
+- [TaskAcceptCommand](#taskacceptcommand)
+- [TaskQuitCommand](#taskquitcommand)
 - [MoveToCommand](#movetocommand)
 - [StopCommand](#stopcommand)
 - [DriveCommand](#drivecommand)
@@ -87,6 +89,9 @@ Every frame is a 4-byte big-endian length, then the protobuf message. The progra
 - [SpawnType](#spawntype)
 - [Spawn](#spawn)
 - [Self](#self)
+- [TaskOffer](#taskoffer)
+- [Task](#task)
+- [TaskStep](#taskstep)
 - [Expedition](#expedition)
 - [Lockout](#lockout)
 - [Gem](#gem)
@@ -228,6 +233,20 @@ crouch (duck, as the client's duck key) or stand back up: the Muramite Proving G
 leave your expedition (dynamic zone), as /dzquit: you are out of it at once; inside its zone the server moves you to its safe return (else your bind) after DynamicZone:ClientRemovalDelayMS. Refused with why when you are in none. An expedition's members come with its request (the requester's group or raid, clients only: bots aren't members and don't count toward its players) or by an invite; a headless character invited (/dzadd) by a guildmate or a GM accepts by itself, as a raid invite. Self.expedition is the one you are in
 
 *(no fields)*
+
+### TaskAcceptCommand
+
+Tasks (the task window): an NPC's task selector (a quest's eq.task_selector or a task's own offer) lists its offers in Self.task_offers; TaskAcceptCommand takes one (OP_AcceptNewTask, as the window's Accept: refused by the server when the offering NPC is gone or over 60 away), a shared task's with the group or raid as the server checks it (members, levels, lockouts). Self.tasks are the tasks we hold and each step's progress; the steps are done by doing them (a kill, a loot, a hand-in, a hail, a zone entered, a switch clicked). TaskQuitCommand drops one (OP_CancelTask, as the window's Quit; a shared task's through world).
+
+| Field | Type | # | Notes |
+|---|---|---|---|
+| `task_id` | int32 | 1 |  |
+
+### TaskQuitCommand
+
+| Field | Type | # | Notes |
+|---|---|---|---|
+| `task_id` | int32 | 1 |  |
 
 ### MoveToCommand
 
@@ -682,6 +701,8 @@ Which NPCs are spawned in a zone right now (instance 0), by name: read-only, any
 | `alt_activate` | [AltActivateCommand](#altactivatecommand) | 48 | (one of `action`) |
 | `duck` | [DuckCommand](#duckcommand) | 49 | (one of `action`) |
 | `dz_quit` | [DzQuitCommand](#dzquitcommand) | 50 | (one of `action`) |
+| `task_accept` | [TaskAcceptCommand](#taskacceptcommand) | 51 | (one of `action`) |
+| `task_quit` | [TaskQuitCommand](#taskquitcommand) | 52 | (one of `action`) |
 
 ### CommandResult
 
@@ -992,6 +1013,66 @@ client -> server the program ends the session on purpose: the character is logge
 | `expedition` | [Expedition](#expedition) | 47 | the expedition (dynamic zone) we are a member of; unset when in none |
 | `lockouts` | repeated [Lockout](#lockout) | 48 | our expedition lockouts not yet run out (replay and event timers), as /dzlistlockouts |
 | `ducking` | bool | 49 | crouched (DuckCommand) |
+| `task_offers` | repeated [TaskOffer](#taskoffer) | 50 | the last task selector's offers to us, until one is accepted (TaskAcceptCommand) |
+| `tasks` | repeated [Task](#task) | 51 | the tasks we hold (solo, shared, quests) and their steps |
+
+### TaskOffer
+
+a task an NPC's selector offers us
+
+| Field | Type | # | Notes |
+|---|---|---|---|
+| `task_id` | int32 | 1 |  |
+| `title` | string | 2 |  |
+| `npc_id` | uint32 | 3 | the offering NPC's spawn id (within 60 of it to accept) |
+| `npc` | string | 4 |  |
+| `type` | int32 | 5 | 0 a task (solo), 1 shared (its players: min_players-max_players), 2 a quest |
+| `min_players` | uint32 | 6 |  |
+| `max_players` | uint32 | 7 |  |
+| `min_level` | uint32 | 8 |  |
+| `max_level` | uint32 | 9 |  |
+
+### Task
+
+a task we hold
+
+| Field | Type | # | Notes |
+|---|---|---|---|
+| `task_id` | int32 | 1 |  |
+| `title` | string | 2 |  |
+| `type` | int32 | 3 | 0 a task, 1 shared, 2 a quest |
+| `seconds_left` | int32 | 4 | -1: no time limit |
+| `steps` | repeated [TaskStep](#taskstep) | 5 |  |
+| `description` | string | 6 |  |
+
+### TaskStep
+
+one step (activity) of a task we hold
+
+| Field | Type | # | Notes |
+|---|---|---|---|
+| `activity_id` | int32 | 1 |  |
+| `step` | int32 | 2 | its step number: the next steps open when every one of a step is done |
+| `type` | int32 | 3 | 1 deliver, 2 kill, 3 loot, 4 speak with, 5 explore, 6 tradeskill, 7 fish, 8 forage, 9 cast on, 10 skill on, |
+| `state` | int32 | 4 | 11 touch (a zone entered or a switch clicked), 13 collect, 100 give coin 0 hidden (not open yet), 1 active, 2 done |
+| `done` | int32 | 5 |  |
+| `goal` | int32 | 6 |  |
+| `target` | string | 7 | the NPC or place named |
+| `description` | string | 8 | the window's own text, when the task gives one |
+| `items` | string | 9 | the items asked (names), for a deliver, loot or collect |
+| `npcs` | string | 10 | the NPCs that count ('\|'-separated names or ids) |
+| `item_ids` | string | 11 | the item ids that count ('\|'-separated) |
+| `zone_ids` | repeated int32 | 12 |  |
+| `zone_version` | int32 | 13 | -1 any |
+| `optional` | bool | 14 |  |
+| `dz_switch_id` | int32 | 15 |  |
+| `has_area` | bool | 16 | an explore step's box: min/max x, y, z |
+| `min_x` | float | 17 |  |
+| `min_y` | float | 18 |  |
+| `min_z` | float | 19 |  |
+| `max_x` | float | 20 |  |
+| `max_y` | float | 21 |  |
+| `max_z` | float | 22 |  |
 
 ### Expedition
 

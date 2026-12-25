@@ -34,6 +34,8 @@
 #include "zone/client.h"
 #include "zone/corpse.h"
 #include "zone/dynamic_zone.h"
+#include "zone/task_client_state.h"
+#include "zone/task_manager.h"
 #include "zone/entity.h"
 #include "zone/groups.h"
 #include "zone/raids.h"
@@ -1107,6 +1109,50 @@ std::string HeadlessClientManager::Execute(const std::string &session_id, Sessio
 			}
 			stream->Inject(new EQApplicationPacket(OP_DzQuit, 0));
 			return "";
+		}
+		case eqheadless::Command::kTaskAccept: {
+			// the task window's Accept (OP_AcceptNewTask) for an offer of the last selector: the server checks the offer, its NPC (60 away
+			// at most) and, for a shared task, the group or raid
+			ClientTaskState *ts = me->GetTaskState();
+			if (!ts || !RuleB(TaskSystem, EnableTaskSystem)) {
+				return "the task system is off";
+			}
+			const int task_id = cmd.task_accept().task_id();
+			const auto &offers = ts->GetLastOffers();
+			auto it = std::find_if(offers.begin(), offers.end(), [&](const TaskOffer &o) { return o.task_id == task_id; });
+			if (it == offers.end()) {
+				return fmt::format("task {} isn't offered to us (ask its NPC first)", task_id);
+			}
+			const TaskInformation *ti = TaskManager::Instance()->GetTaskData(task_id);
+			auto *app = new EQApplicationPacket(OP_AcceptNewTask, sizeof(AcceptNewTask_Struct));
+			auto *ant = reinterpret_cast<AcceptNewTask_Struct *>(app->pBuffer);
+			ant->task_type      = ti ? static_cast<uint32>(ti->type) : 0;
+			ant->task_id        = static_cast<uint32>(task_id);
+			ant->task_master_id = it->npc_entity_id;
+			stream->Inject(app);
+			return "";
+		}
+		case eqheadless::Command::kTaskQuit: {
+			// the task window's Quit (OP_CancelTask) for a task we hold
+			ClientTaskState *ts = me->GetTaskState();
+			if (!ts) {
+				return "the task system is off";
+			}
+			const int task_id = cmd.task_quit().task_id();
+			for (int i = 0; i < MAXACTIVEQUESTS + 2; ++i) {
+				const ClientTaskInformation *ct = ts->GetActiveTaskSlot(i);
+				if (!ct || ct->task_id != task_id || task_id == TASKSLOTEMPTY) {
+					continue;
+				}
+				auto *app = new EQApplicationPacket(OP_CancelTask, sizeof(CancelTask_Struct));
+				auto *c = reinterpret_cast<CancelTask_Struct *>(app->pBuffer);
+				// (slot 0 the solo task and 1 the shared one, both sequence TASKSLOTTASK; a quest's its index among the quests)
+				c->SequenceNumber = i < 2 ? TASKSLOTTASK : static_cast<uint32>(i - 2);
+				c->type           = static_cast<uint32>(i == 0 ? TaskType::Task : i == 1 ? TaskType::Shared : TaskType::Quest);
+				stream->Inject(app);
+				return "";
+			}
+			return fmt::format("we hold no task {}", task_id);
 		}
 		case eqheadless::Command::kInvite: {
 			const std::string &name = cmd.invite().name();
@@ -3332,6 +3378,64 @@ void HeadlessClientManager::Publish(const std::string &session_id, bool snapshot
 		ex->set_locked(dz->IsLocked());
 		ex->set_min_players(dz->GetMinPlayers());
 		ex->set_max_players(dz->GetMaxPlayers());
+	}
+	if (ClientTaskState *ts = me->GetTaskState()) {
+		for (const auto &o : ts->GetLastOffers()) {
+			auto *to = self->add_task_offers();
+			to->set_task_id(o.task_id);
+			to->set_npc_id(o.npc_entity_id);
+			if (Mob *npc = entity_list.GetMob(o.npc_entity_id)) {
+				to->set_npc(npc->GetCleanName());
+			}
+			if (const TaskInformation *ti = TaskManager::Instance()->GetTaskData(o.task_id)) {
+				to->set_title(ti->title);
+				to->set_type(static_cast<int>(ti->type));
+				to->set_min_players(ti->min_players);
+				to->set_max_players(ti->max_players);
+				to->set_min_level(ti->min_level);
+				to->set_max_level(ti->max_level);
+			}
+		}
+		for (int i = 0; i < MAXACTIVEQUESTS + 2; ++i) {
+			const ClientTaskInformation *ct = ts->GetActiveTaskSlot(i);
+			if (!ct || ct->task_id == TASKSLOTEMPTY) {
+				continue;
+			}
+			const TaskInformation *ti = TaskManager::Instance()->GetTaskData(ct->task_id);
+			auto *t = self->add_tasks();
+			t->set_task_id(ct->task_id);
+			t->set_type(i == 0 ? 0 : i == 1 ? 1 : 2);
+			t->set_seconds_left(ti && ti->duration ? ts->TaskTimeLeft(ct->task_id) : -1);
+			if (!ti) {
+				continue;
+			}
+			t->set_title(ti->title);
+			t->set_description(ti->description);
+			for (int a = 0; a < ti->activity_count && a < MAXACTIVITIESPERTASK; ++a) {
+				const ActivityInformation &ai = ti->activity_information[a];
+				auto *st = t->add_steps();
+				st->set_activity_id(a);
+				st->set_step(ai.step);
+				st->set_type(static_cast<int>(ai.activity_type));
+				st->set_state(static_cast<int>(ct->activity[a].activity_state));
+				st->set_done(ct->activity[a].done_count);
+				st->set_goal(ai.goal_count);
+				st->set_target(ai.target_name);
+				st->set_description(ai.description_override);
+				st->set_items(ai.item_list);
+				st->set_npcs(ai.npc_match_list);
+				st->set_item_ids(ai.item_id_list);
+				for (int z : ai.zone_ids) {
+					st->add_zone_ids(z);
+				}
+				st->set_zone_version(ai.zone_version);
+				st->set_optional(ai.optional);
+				st->set_dz_switch_id(ai.dz_switch_id);
+				st->set_has_area(ai.has_area);
+				st->set_min_x(ai.min_x); st->set_min_y(ai.min_y); st->set_min_z(ai.min_z);
+				st->set_max_x(ai.max_x); st->set_max_y(ai.max_y); st->set_max_z(ai.max_z);
+			}
+		}
 	}
 	for (const auto &lockout : me->GetDzLockouts()) {
 		if (lockout.IsExpired()) {

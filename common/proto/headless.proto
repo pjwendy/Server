@@ -97,6 +97,14 @@ message DuckCommand   { bool duck = 1; }                // false stands up
 // headless character invited (/dzadd) by a guildmate or a GM accepts by itself, as a raid invite. Self.expedition is the one you are in
 message DzQuitCommand {}
 
+// Tasks (the task window): an NPC's task selector (a quest's eq.task_selector or a task's own offer) lists its offers in
+// Self.task_offers; TaskAcceptCommand takes one (OP_AcceptNewTask, as the window's Accept: refused by the server when the offering NPC
+// is gone or over 60 away), a shared task's with the group or raid as the server checks it (members, levels, lockouts). Self.tasks are
+// the tasks we hold and each step's progress; the steps are done by doing them (a kill, a loot, a hand-in, a hail, a zone entered, a
+// switch clicked). TaskQuitCommand drops one (OP_CancelTask, as the window's Quit; a shared task's through world).
+message TaskAcceptCommand { int32 task_id = 1; }
+message TaskQuitCommand { int32 task_id = 1; }
+
 // Walk to a point along the zone's navmesh at the character's legal run speed, sending the
 // same position updates a real client sends. Progress shows in Self; a MoveEvent reports the end.
 // plan_only: don't walk, just answer with a MoveEvent (plan_only set): ARRIVED and the route's
@@ -314,6 +322,8 @@ message Command {
     AltActivateCommand    alt_activate    = 48;
     DuckCommand           duck            = 49;
     DzQuitCommand         dz_quit         = 50;
+    TaskAcceptCommand     task_accept     = 51;
+    TaskQuitCommand       task_quit       = 52;
   }
 }
 
@@ -601,6 +611,53 @@ message Self {
   Expedition      expedition   = 47; // the expedition (dynamic zone) we are a member of; unset when in none
   repeated Lockout lockouts    = 48; // our expedition lockouts not yet run out (replay and event timers), as /dzlistlockouts
   bool            ducking      = 49; // crouched (DuckCommand)
+  repeated TaskOffer task_offers = 50; // the last task selector's offers to us, until one is accepted (TaskAcceptCommand)
+  repeated Task   tasks        = 51; // the tasks we hold (solo, shared, quests) and their steps
+}
+
+// a task an NPC's selector offers us
+message TaskOffer {
+  int32  task_id     = 1;
+  string title       = 2;
+  uint32 npc_id      = 3;  // the offering NPC's spawn id (within 60 of it to accept)
+  string npc         = 4;
+  int32  type        = 5;  // 0 a task (solo), 1 shared (its players: min_players-max_players), 2 a quest
+  uint32 min_players = 6;
+  uint32 max_players = 7;
+  uint32 min_level   = 8;
+  uint32 max_level   = 9;
+}
+
+// a task we hold
+message Task {
+  int32  task_id      = 1;
+  string title        = 2;
+  int32  type         = 3;  // 0 a task, 1 shared, 2 a quest
+  int32  seconds_left = 4;  // -1: no time limit
+  repeated TaskStep steps = 5;
+  string description  = 6;
+}
+
+// one step (activity) of a task we hold
+message TaskStep {
+  int32  activity_id = 1;
+  int32  step        = 2;   // its step number: the next steps open when every one of a step is done
+  int32  type        = 3;   // 1 deliver, 2 kill, 3 loot, 4 speak with, 5 explore, 6 tradeskill, 7 fish, 8 forage, 9 cast on, 10 skill on,
+                            // 11 touch (a zone entered or a switch clicked), 13 collect, 100 give coin
+  int32  state       = 4;   // 0 hidden (not open yet), 1 active, 2 done
+  int32  done        = 5;
+  int32  goal        = 6;
+  string target      = 7;   // the NPC or place named
+  string description = 8;   // the window's own text, when the task gives one
+  string items       = 9;   // the items asked (names), for a deliver, loot or collect
+  string npcs        = 10;  // the NPCs that count ('|'-separated names or ids)
+  string item_ids    = 11;  // the item ids that count ('|'-separated)
+  repeated int32 zone_ids = 12;
+  int32  zone_version = 13; // -1 any
+  bool   optional    = 14;
+  int32  dz_switch_id = 15;
+  bool   has_area    = 16;  // an explore step's box: min/max x, y, z
+  float  min_x = 17; float min_y = 18; float min_z = 19; float max_x = 20; float max_y = 21; float max_z = 22;
 }
 
 // an expedition (dynamic zone: an instance of `zone` made for its members by a quest's CreateExpedition). Its members enter by the way its
