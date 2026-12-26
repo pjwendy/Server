@@ -604,6 +604,9 @@ public:
 	inline Mob* GetTarget() const { return target; }
 	std::string GetTargetDescription(Mob* target, uint8 description_type = TargetDescriptionType::LCSelf, uint16 entity_id_override = 0);
 	virtual void SetTarget(Mob* mob);
+	// (fork) the target pointer swapped with none of SetTarget's effects (no target-change event, HoTT or raid assist update): a bot command's
+	// targetid stands in for the commander's target for that command only (bot_command_real_dispatch), then the old one is put back
+	Mob* SwapTargetQuietly(Mob* mob) { Mob* was = target; target = mob; return was; }
 	inline bool HasTargetReflection() const { return (target && target != this && target->target == this); }
 	virtual inline float GetHPRatio() const { return max_hp == 0 ? 0 : ((float) current_hp / max_hp * 100); }
 	virtual inline int GetIntHPRatio() const { return max_hp == 0 ? 0 : static_cast<int>(GetHPRatio()); }

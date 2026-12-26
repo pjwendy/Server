@@ -53,6 +53,7 @@
 
 #include "fmt/format.h"
 #include <cstring>
+#include <memory>
 
 extern QueryServ* QServ;
 extern WorldServer worldserver;
@@ -355,6 +356,77 @@ int bot_command_add(std::string bot_command_name, const char *desc, int access, 
 	return 0;
 }
 
+// Bots:CommandExplicitTarget (fork): "targetid <entity id>" anywhere after a bot command's name names the spawn it acts on. The pair is
+// taken out of the arguments and the command runs on the rest with that spawn as the commander's target (Mob::SwapTargetQuietly: no
+// target-change event, nothing sent to the client), then the commander's own target is put back. Every command that reads the
+// commander's target (c->GetTarget(), the ActionableBots/ActionableTarget/MyBots helpers) takes it so, with no change of its own; with
+// Bots:CommandExplicitTargetAll false only ^cast does. The spawn must be in the zone and one the commander could target
+// (Client::CanTargetMob, the /target check). Returns false (and has said why) when the pair is there but names nothing usable; true
+// otherwise, `target` the named spawn or nullptr (no pair: the command runs as sent) and `stripped` the arguments without the pair.
+static bool helper_explicit_target(Client* c, const Seperator& sep, BotCommandRecord* cur, Mob*& target, std::unique_ptr<Seperator>& stripped)
+{
+	target = nullptr;
+	if (!RuleB(Bots, CommandExplicitTarget)) {
+		return true;
+	}
+
+	if (!RuleB(Bots, CommandExplicitTargetAll) && cur->function != bot_command_cast) {
+		return true;
+	}
+
+	int target_arg = 0;
+	for (int i = 1; i < sep.GetMaxArgNum() && sep.arg[i][0]; ++i) {  // (< max: the ID after it is arg[i + 1])
+		if (!strcasecmp(sep.arg[i], "targetid")) {
+			target_arg = i;
+			break;
+		}
+	}
+
+	if (!target_arg) {
+		return true;
+	}
+
+	const char* id_arg = sep.arg[target_arg + 1];
+	const uint32 id_value = Strings::IsNumber(id_arg) ? Strings::ToUnsignedInt(id_arg) : 0;
+	if (!id_value || id_value > UINT16_MAX) {
+		c->Message(
+			Chat::Yellow,
+			fmt::format("targetid needs the entity ID of the command's target, for example: {} targetid 1234 ...", sep.arg[0]).c_str()
+		);
+		return false;
+	}
+
+	const uint16 entity_id = static_cast<uint16>(id_value);
+	Mob* mob = entity_list.GetMob(entity_id);
+	if (!mob) {
+		c->Message(Chat::Yellow, fmt::format("There is no entity with ID {} in this zone.", entity_id).c_str());
+		return false;
+	}
+
+	if (!c->CanTargetMob(mob)) {
+		c->Message(Chat::Yellow, fmt::format("You cannot target [{}] (ID {}).", mob->GetCleanName(), entity_id).c_str());
+		return false;
+	}
+
+	std::string rest;
+	for (int i = 0; i <= sep.GetMaxArgNum() && sep.arg[i][0]; ++i) {
+		if (i == target_arg || i == target_arg + 1) {
+			continue;
+		}
+
+		const std::string a = sep.arg[i];
+		if (!rest.empty()) {
+			rest += ' ';
+		}
+
+		rest += a.find(' ') != std::string::npos ? fmt::format("\"{}\"", a) : a;
+	}
+
+	stripped = std::make_unique<Seperator>(rest.c_str(), ' ', 10, 100, true);
+	target   = mob;
+	return true;
+}
+
 int bot_command_real_dispatch(Client *c, const char *message)
 {
 	Seperator sep(message, ' ', 10, 100, true); // "three word argument" should be considered 1 arg
@@ -371,13 +443,28 @@ int bot_command_real_dispatch(Client *c, const char *message)
 		return(-1);
 	}
 
+	Mob* explicit_target = nullptr;
+	std::unique_ptr<Seperator> stripped;
+	if (!helper_explicit_target(c, sep, cur, explicit_target, stripped)) {
+		return(-1);
+	}
+
 	if(cur->access >= COMMANDS_LOGGING_MIN_STATUS) {
-		LogCommands("[{}] ([{}]) used bot command: [{}] (target=[{}])",  c->GetName(), c->AccountName(), message, c->GetTarget()?c->GetTarget()->GetName():"NONE");
+		LogCommands("[{}] ([{}]) used bot command: [{}] (target=[{}])",  c->GetName(), c->AccountName(), message, explicit_target ? explicit_target->GetName() : c->GetTarget() ? c->GetTarget()->GetName() : "NONE");
 	}
 
 	if(cur->function == nullptr) {
 		LogError("Bot command [{}] has a null function\n", cstr.c_str());
 		return(-1);
+	} else if (explicit_target) {
+		// (the commander's own target by its ID, not its pointer: a spawn gone during the command is not put back)
+		Mob* was = c->SwapTargetQuietly(explicit_target);
+		const uint16 was_id = was ? was->GetID() : 0;
+		cur->function(c, stripped.get());
+		// (put back unless the command itself retargeted the commander; nullptr: the named spawn went away meanwhile)
+		if (c->GetTarget() == explicit_target || !c->GetTarget()) {
+			c->SwapTargetQuietly(was_id ? entity_list.GetMob(was_id) : nullptr);
+		}
 	} else {
 		//dispatch C++ bot command
 		cur->function(c, &sep);	// dispatch bot command
