@@ -3969,8 +3969,12 @@ void Bot::SetOwnerTarget(Client* bot_owner) {
 	SetReturningFlag(false);
 	bot_owner->SetBotPulling(false);
 
+	// (the spawn the ^attack was given for; the owner may have targeted something else since: a heal order's target, its own fight)
+	const uint16 order_target_id = m_order_target_id;
+	m_order_target_id = 0;
+
 	if (NOT_HOLDING && NOT_PASSIVE) {
-		auto attack_target = bot_owner->GetTarget();
+		auto attack_target = order_target_id ? entity_list.GetMob(order_target_id) : bot_owner->GetTarget();
 
 		if (attack_target && HasBotAttackFlag(attack_target)) {
 			InterruptSpell();
@@ -4002,8 +4006,12 @@ void Bot::BotPullerProcess(Client* bot_owner, Raid* raid) {
 		GetPet()->CastToNPC()->SaveGuardSpot(true);
 	}
 
+	// (the spawn the ^pull was given for, as for ^attack: SetOwnerTarget)
+	const uint16 order_target_id = m_order_target_id;
+	m_order_target_id = 0;
+
 	if (NOT_HOLDING && NOT_PASSIVE) {
-		auto pull_target = bot_owner->GetTarget();
+		auto pull_target = order_target_id ? entity_list.GetMob(order_target_id) : bot_owner->GetTarget();
 
 		if (pull_target) {
 			RaidGroupSay(

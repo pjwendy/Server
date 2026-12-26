@@ -83,6 +83,7 @@ void bot_command_attack(Client *c, const Seperator *sep)
 		++attacker_count;
 
 		bot_iter->SetAttackFlag();
+		bot_iter->SetOrderTargetID(target_mob->GetID());
 	}
 
 	if (first_attacker) {

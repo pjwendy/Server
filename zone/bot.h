@@ -363,6 +363,9 @@ public:
 	bool GetAttackingFlag() const { return m_attacking_flag; }
 	bool GetPullFlag() const { return m_pull_flag; }
 	void SetPullFlag(bool flag = true) { m_pull_flag = flag; }
+	// the spawn an ^attack or ^pull was given for (its entity ID): the bot's next think acts on it, not on whatever its owner has
+	// targeted by then (SetOwnerTarget, BotPullerProcess)
+	void SetOrderTargetID(uint16 id) { m_order_target_id = id; }
 	bool GetPullingFlag() const { return m_pulling_flag; }
 	bool GetReturningFlag() const { return m_returning_flag; }
 	bool GetIsUsingItemClick() { return is_using_item_click; }
@@ -1242,6 +1245,7 @@ private:
 	bool m_combat_round_alert_flag;
 	bool m_attacking_flag;
 	bool m_pull_flag;
+	uint16 m_order_target_id = 0;
 	bool m_pulling_flag;
 	bool m_returning_flag;
 	bool is_using_item_click;

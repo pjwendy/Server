@@ -94,6 +94,7 @@ void bot_command_pull(Client *c, const Seperator *sep)
 			case Class::Bard:
 			case Class::Ranger:
 				bot_iter->SetPullFlag();
+				bot_iter->SetOrderTargetID(target_mob->GetID());
 				bot_iter->RaidGroupSay(fmt::format("Pulling {}.", target_mob->GetCleanName()).c_str());
 
 				return;
@@ -127,6 +128,7 @@ void bot_command_pull(Client *c, const Seperator *sep)
 
 	if (bot_puller) {
 		bot_puller->SetPullFlag();
+		bot_puller->SetOrderTargetID(target_mob->GetID());
 		bot_puller->RaidGroupSay(fmt::format("Pulling {}.", target_mob->GetCleanName()).c_str());
 	}
 
