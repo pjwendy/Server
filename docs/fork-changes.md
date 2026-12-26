@@ -44,6 +44,7 @@ database table, `headless_client_tokens`, is created by world when it starts.
 | [66a8006](https://github.com/pjwendy/Server/commit/66a80061a) | Doors: `HandleClick` counted a door as open only when it had no destination zone, though only open types 57 and 58 teleport, so 263 doors in ProjectEQ's data that carry one (Veeshan's Peak's drawbridges) moved for clients but stayed shut on the server: their close timer never ran and nothing waiting for them to open saw it. |
 | [ae52296](https://github.com/pjwendy/Server/commit/ae522961d) | A global `#reload` of something no zone needs booted (rules, logs, quests, ...) no longer dereferences the null zone of an idle zone process (`WorldServer::ProcessReload`). |
 | [4980f84](https://github.com/pjwendy/Server/commit/4980f8457) | Tasks: accepting an offer whose NPC had since died or depopped dereferenced a null entity (`ClientTaskState::CanAcceptNewTask`: `entity_list.GetID(...)->CastToNPC()`, unchecked); the accept is now refused, as the check after it meant. |
+| [bda5da0](https://github.com/pjwendy/Server/commit/bda5da0f0) | Bots: `^attack` and `^pull` checked the commander's target but only set a flag, and the bot's next think (`Bot::SetOwnerTarget`, `Bot::BotPullerProcess`) read the owner's target again: a commander that had targeted something else by then (back to its own fight, a heal's target) sent the bot at that, or at nothing. The command now records the spawn on each bot it flags (`Bot::SetOrderTargetID`) and the think acts on it. |
 
 ## Fixes taken early from upstream's `develop`
 
@@ -88,6 +89,7 @@ For every player's bots, not only headless characters'. The commands and behavio
 | [d67efc4](https://github.com/pjwendy/Server/commit/d67efc410) | Bots skip a character under a headless `heal_hold` as a heal target (an entity variable the module sets; nothing else sets it). |
 | [f620f49](https://github.com/pjwendy/Server/commit/f620f49ed) | `Bots:BeneficialOutsideGroupOrRaid` (default off): a bot's commanded beneficial cast takes any player, bot or their pet, not only those in its owner's group or raid. |
 | [ff69975](https://github.com/pjwendy/Server/commit/ff69975c4) | `Bots:CommandExplicitTarget` (default off): `^cast ... targetid <entity id>` casts on that spawn instead of the commander's target, checked as the commander's /target would be (`Client::CanTargetMob`, factored out of `Handle_OP_TargetCommand`); the commander keeps its own target. |
+| [e67dc2c](https://github.com/pjwendy/Server/commit/e67dc2ca3) | `Bots:CommandExplicitTargetAll` (default true): with `Bots:CommandExplicitTarget` on, every bot command takes `targetid <entity id>`, parsed once in `bot_command_real_dispatch`: the spawn checked (`Client::CanTargetMob`), swapped in as the commander's target for that one command with none of a target change's effects (`Mob::SwapTargetQuietly`), and the commander's own put back after. False: `^cast` only, as ff69975. |
 
 ## Pathing and navmeshes
 
