@@ -44,8 +44,12 @@ enum PathingPolyFlags
 	// links added for headless (scripted) characters (puppeteer's navmesh patches: a step across a gap,
 	// a swim): their mover takes them, NPCs never do, so the mobs path as the zone's own navmesh has them
 	PathingHeadless = 8192,
+	// a relay stone (puppeteer's navbuild, RelayFarLinks): a tiny polygon a long off-mesh link is chained through, since Detour joins a
+	// link's far end only within its own or a neighbouring tile. Only a headless route's search takes it (PathfinderNavmesh::FindRoute,
+	// FindPath), and drops its points from the route; no other query sees it
+	PathingRelay = 16384,
 	PathingAll = 65535,
-	PathingNotDisabled = PathingAll ^ PathingDisabled ^ PathingHeadless
+	PathingNotDisabled = PathingAll ^ PathingDisabled ^ PathingHeadless ^ PathingRelay
 };
 
 struct PathfinderOptions

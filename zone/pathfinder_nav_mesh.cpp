@@ -21,6 +21,7 @@
 #include "recastnavigation/DetourNavMesh.h"
 #undef private
 #include "pathfinder_nav_mesh.h"
+#include "recastnavigation/DetourCommon.h"
 #include <set>
 #include <tuple>
 
@@ -28,6 +29,43 @@ namespace {
 	constexpr unsigned char AVOID_AREA = 12;     // an area no navmesh has: the polygons a route keeps out of
 	constexpr float         AVOID_COST = 20.0f;  // ... each unit through one costs this many round
 	constexpr float         AVOID_DZ   = 40.0f;  // ... within this of the mob's height
+
+	// A long off-mesh link (a teleport pad across a city, a long swim or drop) in a headless navmesh is a chain of hops through relay
+	// stones (PathingRelay polygons), each hop ending in its start's tile or a neighbouring one, the farthest Detour joins a link's far end.
+	// The hops' user ids say which of their ends are stones (puppeteer's nav/navbuild/main.cpp, RelayFarLinks, writes them)
+	constexpr unsigned int RELAY_ID          = 0x52000000u;
+	constexpr unsigned int RELAY_MASK        = 0xff000000u;
+	constexpr unsigned int RELAY_STONE_START = 1u;
+	constexpr unsigned int RELAY_STONE_END   = 2u;
+
+	// a straight path's points on relay stones taken out: one on a stone's polygon, or one that starts or ends a hop at a stone. The
+	// point before keeps its off-mesh flag and polygon, so the chain is one link again, from its first hop's start to its last hop's end,
+	// as the mover (its teleports, swims and jumps, matched by their ends) knows it. Returns the new count
+	int DropRelayNodes(const dtNavMesh *mesh, float *pts, unsigned char *flags, dtPolyRef *refs, int n)
+	{
+		int out = 0;
+		for (int i = 0; i < n; ++i) {
+			if (i > 0) {
+				unsigned short pf = 0;
+				if (dtStatusSucceed(mesh->getPolyFlags(refs[i], &pf)) && (pf & PathingRelay)) {
+					continue;
+				}
+				const dtOffMeshConnection *c = mesh->getOffMeshConnectionByRef(refs[i]);
+				if (c && (c->userId & RELAY_MASK) == RELAY_ID &&
+					(((c->userId & RELAY_STONE_START) && dtVdistSqr(&pts[i * 3], &c->pos[0]) < 1.0f) ||
+					 ((c->userId & RELAY_STONE_END) && dtVdistSqr(&pts[i * 3], &c->pos[3]) < 1.0f))) {
+					continue;
+				}
+			}
+			if (out != i) {
+				dtVcopy(&pts[out * 3], &pts[i * 3]);
+				flags[out] = flags[i];
+				refs[out]  = refs[i];
+			}
+			++out;
+		}
+		return out;
+	}
 }
 
 // what a unit of lava costs a headless character's route (and a bot's or pet's on the headless navmesh), against 1 for a unit of floor:
@@ -246,9 +284,14 @@ IPathfinder::IPath PathfinderNavmesh::FindRoute(const glm::vec3 &start, const gl
 		return IPath();
 	}
 
+	// (the search takes the relay stones a headless navmesh's long links are chained through; the snaps above never put a route's end on one)
+	dtQueryFilter search = filter;
+	if (flags & PathingHeadless) {
+		search.setIncludeFlags(flags | PathingRelay);
+	}
 	int npoly = 0;
 	dtPolyRef path[1024] = { 0 };
-	auto status = m_impl->query->findPath(start_ref, end_ref, &current_location[0], &dest_location[0], &filter, path, &npoly, 1024);
+	auto status = m_impl->query->findPath(start_ref, end_ref, &current_location[0], &dest_location[0], &search, path, &npoly, 1024);
 
 	if (npoly) {
 		glm::vec3 epos = dest_location;
@@ -275,6 +318,7 @@ IPathfinder::IPath PathfinderNavmesh::FindRoute(const glm::vec3 &start, const gl
 		if (dtStatusFailed(status)) {
 			return IPath();
 		}
+		n_straight_polys = DropRelayNodes(m_impl->nav_mesh, straight_path, straight_path_flags, straight_path_polys, n_straight_polys);
 
 		if (n_straight_polys) {
 			IPath Route;
@@ -334,7 +378,10 @@ IPathfinder::IPath PathfinderNavmesh::FindPath(const glm::vec3 &start, const glm
 	filter.setAreaCost(9, opts.flag_cost[8]); //Portal
 	filter.setAreaCost(10, opts.flag_cost[9]); //Prefer
 
-	static const int max_polys = 256;
+	// (a headless route's polygons: more, as FindRoute's: a long link chained through relay stones is two polygons a hop, and the Skyshrine's
+	// routes cross several. NPCs keep 256)
+	static const int max_buffer = 1024;
+	const int max_polys = (opts.flags & PathingHeadless) ? max_buffer : 256;
 	dtPolyRef start_ref;
 	dtPolyRef end_ref;
 	glm::vec3 ext(10.0f, 200.0f, 10.0f);
@@ -365,9 +412,13 @@ IPathfinder::IPath PathfinderNavmesh::FindPath(const glm::vec3 &start, const glm
 		return IPath();
 	}
 
+	dtQueryFilter search = filter;  // (as FindRoute's: a headless route's search takes the relay stones)
+	if (opts.flags & PathingHeadless) {
+		search.setIncludeFlags(opts.flags | PathingRelay);
+	}
 	int npoly = 0;
-	dtPolyRef path[max_polys] = { 0 };
-	auto status = m_impl->query->findPath(start_ref, end_ref, &current_location[0], &dest_location[0], &filter, path, &npoly, max_polys);
+	dtPolyRef path[max_buffer] = { 0 };
+	auto status = m_impl->query->findPath(start_ref, end_ref, &current_location[0], &dest_location[0], &search, path, &npoly, max_polys);
 
 	if (npoly) {
 		glm::vec3 epos = dest_location;
@@ -382,9 +433,9 @@ IPathfinder::IPath PathfinderNavmesh::FindPath(const glm::vec3 &start, const glm
 		}
 
 		int n_straight_polys;
-		glm::vec3 straight_path[max_polys];
-		unsigned char straight_path_flags[max_polys];
-		dtPolyRef straight_path_polys[max_polys];
+		glm::vec3 straight_path[max_buffer];
+		unsigned char straight_path_flags[max_buffer];
+		dtPolyRef straight_path_polys[max_buffer];
 
 		auto status = m_impl->query->findStraightPath(&current_location[0], &epos[0], path, npoly,
 			(float*)&straight_path[0], straight_path_flags,
@@ -393,6 +444,8 @@ IPathfinder::IPath PathfinderNavmesh::FindPath(const glm::vec3 &start, const glm
 		if (dtStatusFailed(status)) {
 			return IPath();
 		}
+		n_straight_polys = DropRelayNodes(m_impl->nav_mesh, (float *)&straight_path[0], straight_path_flags, straight_path_polys,
+			n_straight_polys);
 
 		if (n_straight_polys) {
 			if (opts.smooth_path) {
