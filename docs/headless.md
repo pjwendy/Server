@@ -353,6 +353,9 @@ zone's own lacks. Where one exists, headless characters use it; so do bots and p
 pets (`Bots:UseHeadlessNavmesh`), so they follow their owner wherever the owner can walk, whether the
 owner is a headless character or a real client. NPCs keep the zone's own navmesh. Navmesh links
 that only headless characters may take are marked `PathingHeadless`, so an NPC never uses them.
+A link longer than Detour joins (its far end more than one tile from its start: a teleport pad across
+a city) is a chain of hops through relay stones, tiny polygons marked `PathingRelay` that only a
+headless route's search takes; the route drops their points, so the mover sees the one link.
 
 Side files next to a navmesh add what a navmesh can't express:
 
