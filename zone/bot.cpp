@@ -10279,8 +10279,12 @@ bool Bot::CastChecks(uint16 spell_id, Mob* tar, uint16 spell_type, bool precheck
 	}
 
 	// a spell whose component is dear (Bots:AIReagentMaxPrice) is the owner's to command, not the AI's to pick: the clerics put Death Pact (a Pearl, 4.5 pp)
-	// on every pet, and the skip for the missing Pearl was most of what the raids' live page showed (the operator, 21 Nov). Not a skip: a choice
-	if (!IsCommandedSpell() && ReagentTooDearForAI(spell_id)) {
+	// on every pet, and the skip for the missing Pearl was most of what the raids' live page showed (the operator, 21 Nov). Not a skip: a choice.
+	// A forced cast (^cast spellid, an AA: spell_type UINT16_MAX, AttemptForcedCastSpell/AttemptAACastSpell) is the owner's command too, though
+	// it doesn't set IsCommandedSpell: without this every ^cast spellid of a dear spell was refused here, "Ability failed to cast" (eq2 30 Dec:
+	// a necromancer bot's Sacrifice, its Emerald 130 pp, never cast; the raids' ordered Death Pact the same)
+	const bool commanded = IsCommandedSpell() || spell_type == UINT16_MAX;
+	if (!commanded && ReagentTooDearForAI(spell_id)) {
 		LogBotSpellChecksDetail("{} says, 'Not choosing {}: its component is too dear for the AI.'", GetCleanName(), GetSpellName(spell_id));
 		return false;
 	}
@@ -10288,7 +10292,7 @@ bool Bot::CastChecks(uint16 spell_id, Mob* tar, uint16 spell_type, bool precheck
 	// a spell whose components its owner doesn't carry isn't chosen by the AI: it used to be started every four seconds, to be stopped at the end of the cast
 	// with "needs 1 Bloodstone for Leatherskin" (a druid, all day: the mana, the hand-overs it won't take, a rez it was slow to answer). A commanded cast still
 	// goes ahead, to say what is missing.
-	if (!IsCommandedSpell() && !OwnerHasReagentsFor(spell_id)) {
+	if (!commanded && !OwnerHasReagentsFor(spell_id)) {
 		LogBotSpellChecksDetail("{} says, 'Cancelling cast of {} due to the owner lacking its reagents.'", GetCleanName(), GetSpellName(spell_id));
 		NoteSkip(SkipReagents, spell_type);
 		return false;
