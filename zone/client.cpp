@@ -4476,6 +4476,19 @@ void Client::Sacrifice(Mob *caster)
 				caster->CastToClient()->SummonItem(RuleI(Spells, SacrificeItemID));
 			} else if (caster && caster->IsNPC()) {
 				caster->CastToNPC()->AddItem(RuleI(Spells, SacrificeItemID), 1, false);
+			} else if (caster && caster->IsBot()) {
+				// a bot is neither a client nor an NPC: its Sacrifice took the victim's experience and life and the Essence Emerald went
+				// nowhere. It goes to the bot's owner, as a bot's summoned items do (SpellEffect::SummonItem), even when the owner is the victim
+				Mob *owner_mob = caster->CastToBot()->GetBotOwner();
+				if (owner_mob && owner_mob->IsClient()) {
+					Client *owner = owner_mob->CastToClient();
+					const EQ::ItemData *item = database.GetItem(RuleI(Spells, SacrificeItemID));
+					if (item && owner->CheckLoreConflict(item)) {
+						owner->DuplicateLoreMessage(RuleI(Spells, SacrificeItemID));
+					} else {
+						owner->SummonItem(RuleI(Spells, SacrificeItemID));
+					}
+				}
 			}
 		}
 	} else {
