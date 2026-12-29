@@ -158,6 +158,9 @@ private:
 		std::unique_ptr<EQ::Timer>               hold_timer;
 		std::unordered_set<uint16>               frozen;         // entity ids this session froze
 		std::unique_ptr<EQ::Timer>               trade_timer;    // GiveToPlayer's next step (ours, or as the one given to)
+		// a Sacrifice to consent to (SacrificeAcceptCommand): only from this bot of ours, until then, once; every other offer is declined
+		std::string                              sacrifice_from;
+		uint64                                   sacrifice_until_ms = 0;
 	};
 
 	// a mob frozen by a hold: how many held sessions froze it, and what to give back when the last lets go

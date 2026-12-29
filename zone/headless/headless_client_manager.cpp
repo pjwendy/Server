@@ -2060,6 +2060,25 @@ std::string HeadlessClientManager::Execute(const std::string &session_id, Sessio
 			}
 			return "";
 		}
+		case eqheadless::Command::kSacrificeAccept: {
+			// consent, ahead of the offer, to one Sacrifice by our own bot (OnOutgoing's OP_Sacrifice): a planned step of the guild's
+			// (the Essence Emerald for the Scepter of Shadows). 0 seconds or no name: disarmed
+			const auto &sa = cmd.sacrifice_accept();
+			const uint32 secs = std::min<uint32>(sa.seconds(), 600);
+			if (secs == 0 || sa.bot_name().empty()) {
+				session.sacrifice_from.clear();
+				session.sacrifice_until_ms = 0;
+				return "";
+			}
+			Bot *mine = entity_list.GetBotByBotName(sa.bot_name());
+			if (!mine || mine->GetBotOwner() != me) {
+				return fmt::format("no bot of ours named {} is in the zone", sa.bot_name());
+			}
+			session.sacrifice_from     = mine->GetCleanName();
+			session.sacrifice_until_ms = Timer::GetCurrentTime() + secs * 1000;
+			LogHeadlessClient("[{}] will consent to a Sacrifice by [{}] for [{}] s", me->GetCleanName(), session.sacrifice_from, secs);
+			return "";
+		}
 		case eqheadless::Command::kRaidInvite: {
 			// as the client's raid window invite (OP_RaidInvite, which the server routes to Handle_OP_RaidCommand; RaidCommandInvite): a bot goes straight in (Bot::ProcessRaidInvite),
 			// a player is asked (OP_RaidUpdate action 20; a headless one answers it in OnOutgoing)
@@ -2245,6 +2264,33 @@ void HeadlessClientManager::OnOutgoing(const std::string &session_id, const EQAp
 			auto answer = new EQApplicationPacket(OP_RezzAnswer, sizeof(Resurrect_Struct));
 			memcpy(answer->pBuffer, &rez, sizeof(Resurrect_Struct));
 			it->second.stream->Inject(answer);
+			return;
+		}
+		case OP_Sacrifice: {
+			// a Sacrifice offered (Client::SacrificeConfirm): the client's half is the yes or no box. Yes only to the one our SDK armed
+			// (SacrificeAcceptCommand): that bot of ours, on us, before the time ran out, once. Every other offer is declined (which also
+			// clears the server's pending one, else PendingSacrifice would refuse the next) and leaves the consent armed for the bot's
+			Client *me = it->second.stream->GetClient();
+			if (!me || app->size != sizeof(Sacrifice_Struct)) {
+				return;
+			}
+			auto ss = *reinterpret_cast<const Sacrifice_Struct *>(app->pBuffer);
+			Session &session = it->second;
+			Mob *caster = entity_list.GetMob(static_cast<uint16>(ss.CasterID));
+			const bool armed = !session.sacrifice_from.empty() && Timer::GetCurrentTime() < session.sacrifice_until_ms;
+			const bool ours  = caster && caster->IsBot() && caster->CastToBot()->GetBotOwner() == me;
+			const bool ok    = armed && ours && strcasecmp(caster->GetCleanName(), session.sacrifice_from.c_str()) == 0 &&
+							   ss.TargetID == me->GetID();
+			LogHeadlessClient("[{}] Sacrifice offered by [{}]: {}", me->GetCleanName(), caster ? caster->GetCleanName() : "someone gone",
+				ok ? "accepted (armed for it)" : !armed ? "declined (not armed)" : !ours ? "declined (not our bot)" : "declined (not the bot armed)");
+			if (ok) {
+				session.sacrifice_from.clear();   // (once: another offer after it is declined)
+				session.sacrifice_until_ms = 0;
+			}
+			ss.Confirm = ok ? 1 : 0;
+			auto answer = new EQApplicationPacket(OP_Sacrifice, sizeof(Sacrifice_Struct));
+			memcpy(answer->pBuffer, &ss, sizeof(Sacrifice_Struct));
+			session.stream->Inject(answer);
 			return;
 		}
 		case OP_RaidUpdate: {

@@ -61,6 +61,7 @@ Every frame is a 4-byte big-endian length, then the protobuf message. The progra
 - [RaidRemoveCommand](#raidremovecommand)
 - [RaidMoveCommand](#raidmovecommand)
 - [HealHoldCommand](#healholdcommand)
+- [SacrificeAcceptCommand](#sacrificeacceptcommand)
 - [RecoverCorpsesCommand](#recovercorpsescommand)
 - [CombineCommand](#combinecommand)
 - [SpawnQueryCommand](#spawnquerycommand)
@@ -598,6 +599,15 @@ no heal on this character for `seconds` (0 lifts it): a raid puller on a hate li
 |---|---|---|---|
 | `seconds` | uint32 | 1 |  |
 
+### SacrificeAcceptCommand
+
+a necromancer's Sacrifice (spell effect 95) asks its target to consent (OP_Sacrifice): yes, and the target dies, loses experience, and the caster (a bot's owner) gets an Essence Emerald. A headless character answers every such offer by itself: yes only to the bot named here, one of its own, within `seconds` (at most 600; 0 disarms it), once; every other offer is declined
+
+| Field | Type | # | Notes |
+|---|---|---|---|
+| `bot_name` | string | 1 |  |
+| `seconds` | uint32 | 2 |  |
+
 ### RecoverCorpsesCommand
 
 the operator's standing order (20 Nov): a death outside a raid is recovered by the server, as a GM would. With rule HeadlessClients:RecoverCorpses on: in `zone` (empty: where we are) at (x, y, z) (all 0: where we stand), every corpse of ours is brought to our feet from wherever it lies, buried ones too, and raised (a 100% resurrection: Client::SummonAndRezzAllCorpses). In another zone, this moves us there first and does nothing else: send it again once we're in. Off: refused, with why.
@@ -703,6 +713,7 @@ Which NPCs are spawned in a zone right now (instance 0), by name: read-only, any
 | `dz_quit` | [DzQuitCommand](#dzquitcommand) | 50 | (one of `action`) |
 | `task_accept` | [TaskAcceptCommand](#taskacceptcommand) | 51 | (one of `action`) |
 | `task_quit` | [TaskQuitCommand](#taskquitcommand) | 52 | (one of `action`) |
+| `sacrifice_accept` | [SacrificeAcceptCommand](#sacrificeacceptcommand) | 53 | (one of `action`) |
 
 ### CommandResult
 
