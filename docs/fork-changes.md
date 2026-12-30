@@ -126,6 +126,7 @@ For every player's bots, not only headless characters'. The commands and behavio
 | [3240ec2](https://github.com/pjwendy/Server/commit/3240ec293) | `Object::IsGroundSpawnUp`, for the module's pick-up of a ground spawn by item id (`ClickObjectCommand.item_id`). |
 | [a726a47](https://github.com/pjwendy/Server/commit/a726a473f) | The module's pick pockets (`AbilityCommand` 48, `PickPocketEvent`) and guildmaster training (`TrainSkillCommand`), for the rogues' epic parchments: they inject the client's own packets (`OP_PickPocket`, `OP_GMTraining`/`OP_GMTrainSkill`/`OP_GMEndTraining`), so upstream's handlers and rules (`Character:UseStackablePickPocketing`, the skill caps) decide; nothing outside `zone/headless/` and the `.proto` changed. |
 | [a38bafd](https://github.com/pjwendy/Server/commit/a38bafdb4) | `ClientTaskState::GetLastOffers` and `GetActiveTaskSlot`, read-only, for the module's task window (`Self.task_offers`, `Self.tasks`; `TaskAcceptCommand` and `TaskQuitCommand` inject the client's `OP_AcceptNewTask` and `OP_CancelTask`, so upstream's checks decide). |
+| [8fc33d0](https://github.com/pjwendy/Server/commit/8fc33d020) | A headless character accepts a resurrection from a guildmate's own character (a clicked epic), as it does from a guildmate's bot. |
 
 ## Build
 
