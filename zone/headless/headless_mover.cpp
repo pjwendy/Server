@@ -340,7 +340,7 @@ bool HeadlessMover::PlanRoute(const glm::vec3 &start, const glm::vec3 &destinati
 				m_partial = true; // walk it, then plan again from its end
 				FollowSwims(start);
 				SwimOnSurface(start);
-				if (TooLongUnder(start) || TooHot(start) || !MarkJumps(start) || TooHigh(start)) {
+				if (TooLongUnder(start) || TooHot(start) || !MarkJumps(start) || TooHigh(start) || NeedsLevitation(start)) {
 					m_path.clear();
 					m_jump_at.clear();
 					m_partial = false;
@@ -371,7 +371,7 @@ bool HeadlessMover::PlanRoute(const glm::vec3 &start, const glm::vec3 &destinati
 		if (!via_lift) {
 			FollowSwims(start);
 			SwimOnSurface(start);
-			if (TooLongUnder(start) || TooHot(start) || !MarkJumps(start) || TooHigh(start)) {
+			if (TooLongUnder(start) || TooHot(start) || !MarkJumps(start) || TooHigh(start) || NeedsLevitation(start)) {
 				m_path.clear();
 				m_jump_at.clear();
 				return (m_too_deep || m_too_hot) && mobs ? past_them() : false;
@@ -525,15 +525,24 @@ const std::vector<HeadlessMover::Jump> &HeadlessMover::Drawbridges()
 	return Links("drawbridges");
 }
 
+const std::vector<HeadlessMover::Jump> &HeadlessMover::Drifts()
+{
+	return Links("drifts");
+}
+
 int HeadlessMover::OnDrawbridge(size_t i) const
+{
+	return OnLink(Drawbridges(), i);
+}
+
+int HeadlessMover::OnLink(const std::vector<Jump> &links, size_t i) const
 {
 	if (i >= m_path.size()) {
 		return -1;
 	}
 	auto same = [](const glm::vec3 &a, const glm::vec3 &b) { return glm::length(a - b) < SWIM_MATCH; };
-	const auto &bridges = Drawbridges();
-	for (size_t k = 0; k < bridges.size(); ++k) {
-		const auto &b = bridges[k];
+	for (size_t k = 0; k < links.size(); ++k) {
+		const auto &b = links[k];
 		if (same(m_path[i], b.to) && (i > 0 ? same(m_path[i - 1], b.from) : glm::length(m_pos - b.from) <= glm::length(b.to - b.from) + SWIM_MATCH)) {
 			return static_cast<int>(k);
 		}
@@ -1142,6 +1151,36 @@ void HeadlessMover::Breathe()
 	LogHeadlessClient("[{}] drowning: [{}] of [{}] hit points", me->GetCleanName(), damage, me->GetMaxHP());
 }
 
+bool HeadlessMover::Afloat(Client *me)
+{
+	const auto fly = me->GetFlyMode();
+	return fly == EQ::constants::GravityBehavior::Flying || fly == EQ::constants::GravityBehavior::Levitating ||
+		fly == EQ::constants::GravityBehavior::LevitateWhileRunning || me->FindType(SpellEffect::Levitate);
+}
+
+bool HeadlessMover::NeedsLevitation(const glm::vec3 &start)
+{
+	Client     *me     = m_stream->GetClient();
+	const auto &drifts = Drifts();
+	if (drifts.empty() || m_path.empty() || !me || me->GetGM() || Afloat(me)) {
+		return false;
+	}
+	auto      same = [](const glm::vec3 &a, const glm::vec3 &b) { return glm::length(a - b) < SWIM_MATCH; };
+	glm::vec3 prev = start;
+	for (const auto &p : m_path) {
+		for (const auto &d : drifts) {
+			if (same(prev, d.from) && same(p, d.to)) {
+				LogHeadlessClient("[{}] the route crosses [{:.0f}, {:.0f}, {:.0f}] to [{:.0f}, {:.0f}, {:.0f}] by levitation, and we have none",
+					me->GetCleanName(), prev.x, prev.y, prev.z, p.x, p.y, p.z);
+				m_too_high = true;
+				return true;
+			}
+		}
+		prev = p;
+	}
+	return false;
+}
+
 int HeadlessMover::FallDamage(Client *me, float drop, bool *safe_fall)
 {
 	if (safe_fall) {
@@ -1153,9 +1192,7 @@ int HeadlessMover::FallDamage(Client *me, float drop, bool *safe_fall)
 	// levitating (or flying) a character doesn't fall, it drifts down, and its landing does no harm: as a drive, where levitation catches a
 	// fall (Floating). Taken as a free fall, the Sleeper's Tomb's wells, 342 and 219 deep, which a player goes down only levitating (the
 	// map's "Well down to Arbiter (need lev)"), were deadly to a levitating walker and its routes refused too_high (21 Dec 2026)
-	const auto fly = me->GetFlyMode();
-	if (fly == EQ::constants::GravityBehavior::Flying || fly == EQ::constants::GravityBehavior::Levitating ||
-		fly == EQ::constants::GravityBehavior::LevitateWhileRunning || me->FindType(SpellEffect::Levitate)) {
+	if (Afloat(me)) {
 		return 0;
 	}
 	// the landing speed, units a client tick, of a fall from `drop` above (the client checks speed <= -2.5 before it asks)
@@ -2130,7 +2167,9 @@ void HeadlessMover::Tick()
 	else if (!jumping) {
 		m_jumping = SIZE_MAX;
 	}
-	const bool on_drawbridge = !on_platform && m_next > 0 && OnDrawbridge(m_next) >= 0;
+	// levitating over a gap (a drift link) the walker keeps to the link's line, as a player floats across, and not to the floor under it:
+	// Acrylia's lava pit before Khati Sha's hall, 60 down, was walked through at the bottom (eq1, 30 Dec). Levitation gone, it's the floor
+	const bool on_drawbridge = !on_platform && m_next > 0 && (OnDrawbridge(m_next) >= 0 || (OnLink(Drifts(), m_next) >= 0 && Afloat(me)));
 	if (on_platform) {
 		pos.z = m_path[std::min(m_next, m_path.size() - 1)].z;
 	}
@@ -2153,6 +2192,7 @@ void HeadlessMover::Tick()
 		// one we're going to)
 	}
 	else {
+		const float asked = pos.z; // the height the floor is looked for from: the last tick's, or a route node's own once we're at it
 		const float fixed = me->GetFixedZ(pos);
 		// no floor in the zone's map here: GetFixedZ says so with BEST_Z_INVALID (its other callers check it), which this took as
 		// the height. Selka, eq3, 30 Nov 23:04, walking to a minnow's pond in Acrylia: at (-728, -202) the map has nothing under the
@@ -2167,6 +2207,18 @@ void HeadlessMover::Tick()
 			const float      span = Flat(a, b);
 			const float      t    = span > 0.01f ? std::clamp(1.0f - Flat(pos, b) / span, 0.0f, 1.0f) : 1.0f;
 			pos.z                 = a.z + (b.z - a.z) * t;
+		}
+		// a node a little under the ground (the last one is where the walk was asked to end, at the height it was asked with: a raid's place
+		// on a hillside, at the height of the spot it is beside): looked for from there, the floor is the one under the ground. So where it
+		// comes out far below the node, looked for again from the height we walked in at, and kept if it's a step from it. Iceclad, eq1,
+		// 30 Dec: seven groups sent to (2907, 1037-1073) at about 50, the ground there at 57-61, each put on the sea bed under the island,
+		// -151; the Halls of Honor's stairs by (-1962, 1059), 6, asked at under 0: into the cellar, -74, 14 times since 6 Dec. (The
+		// navmesh's floor, below, doesn't mend it: under Iceclad's land is sea, and in water it isn't asked)
+		if (pos.z < asked - FLOOR_BELOW_NAV) {
+			const float walked = me->GetFixedZ(glm::vec3(pos.x, pos.y, m_pos.z));
+			if (walked > BEST_Z_INVALID + 1.0f && std::fabs(walked - m_pos.z) <= STRAIGHT_RISE) {
+				pos.z = walked;
+			}
 		}
 		// a floor the navmesh has and the server's collision map doesn't (Crushbone's watchtowers, the
 		// navmesh built from the client's geometry: off a ladder onto one, the map's floor was the ground

@@ -225,6 +225,14 @@ private:
 	static const std::vector<Jump> &Drawbridges();
 	// the step to m_path[i] crosses a drawbridge (its index in Drawbridges(), or -1)
 	int OnDrawbridge(size_t i) const;
+	// the step to m_path[i] is one of these links (its index, or -1)
+	int OnLink(const std::vector<Jump> &links, size_t i) const;
+	// the zone's drifts (maps/nav/<zone>.drifts.json, from puppeteer's navpatch: a link over a gap a player crosses only levitating)
+	static const std::vector<Jump> &Drifts();
+	// levitating or flying (the mode, or the spell effect)
+	static bool Afloat(Client *me);
+	// m_path (planned from start) takes a drift link and this character isn't levitating: sets m_too_high (GM status: never)
+	bool NeedsLevitation(const glm::vec3 &start);
 	// at a drawbridge's near end with its door closed: click it and wait (true while waiting)
 	bool HandleDrawbridge(uint64 now);
 	// the zone's teleport pads (maps/nav/<zone>.teleports.json: a zone point into the zone itself, Erudin's

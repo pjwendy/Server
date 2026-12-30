@@ -3349,6 +3349,7 @@ std::string Zone::NavFilesSignature()
 		fmt::format("{}/{}.ladders.json", dir, GetShortName()),
 		fmt::format("{}/{}.teleports.json", dir, GetShortName()),
 		fmt::format("{}/{}.drawbridges.json", dir, GetShortName()),
+		fmt::format("{}/{}.drifts.json", dir, GetShortName()),
 	};
 	std::string sig;
 	struct stat st;
