@@ -2153,6 +2153,7 @@ void HeadlessMover::Tick()
 		// one we're going to)
 	}
 	else {
+		const float asked = pos.z; // the height the floor is looked for from: the last tick's, or a route node's own once we're at it
 		const float fixed = me->GetFixedZ(pos);
 		// no floor in the zone's map here: GetFixedZ says so with BEST_Z_INVALID (its other callers check it), which this took as
 		// the height. Selka, eq3, 30 Nov 23:04, walking to a minnow's pond in Acrylia: at (-728, -202) the map has nothing under the
@@ -2167,6 +2168,18 @@ void HeadlessMover::Tick()
 			const float      span = Flat(a, b);
 			const float      t    = span > 0.01f ? std::clamp(1.0f - Flat(pos, b) / span, 0.0f, 1.0f) : 1.0f;
 			pos.z                 = a.z + (b.z - a.z) * t;
+		}
+		// a node a little under the ground (the last one is where the walk was asked to end, at the height it was asked with: a raid's place
+		// on a hillside, at the height of the spot it is beside): looked for from there, the floor is the one under the ground. So where it
+		// comes out far below the node, looked for again from the height we walked in at, and kept if it's a step from it. Iceclad, eq1,
+		// 30 Dec: seven groups sent to (2907, 1037-1073) at about 50, the ground there at 57-61, each put on the sea bed under the island,
+		// -151; the Halls of Honor's stairs by (-1962, 1059), 6, asked at under 0: into the cellar, -74, 14 times since 6 Dec. (The
+		// navmesh's floor, below, doesn't mend it: under Iceclad's land is sea, and in water it isn't asked)
+		if (pos.z < asked - FLOOR_BELOW_NAV) {
+			const float walked = me->GetFixedZ(glm::vec3(pos.x, pos.y, m_pos.z));
+			if (walked > BEST_Z_INVALID + 1.0f && std::fabs(walked - m_pos.z) <= STRAIGHT_RISE) {
+				pos.z = walked;
+			}
 		}
 		// a floor the navmesh has and the server's collision map doesn't (Crushbone's watchtowers, the
 		// navmesh built from the client's geometry: off a ladder onto one, the map's floor was the ground
