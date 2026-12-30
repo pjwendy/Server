@@ -369,6 +369,7 @@ Side files next to a navmesh add what a navmesh can't express:
 | `<zone>.teleports.json` | Spots in the zone that move whoever steps on them to another spot in it, in the same form. |
 | `<zone>.zonelines.json` | Where to walk to use a zone line, by its number, where that isn't the zone point's own place (a zone point a little off the navmesh). |
 | `<zone>.drawbridges.json` | Drawbridges: a link a character crosses only once it has clicked the bridge's door down, in the same form plus the door's id (`{"drawbridges": [{"from": [x,y,z], "to": [x,y,z], "door": id}]}`, one way). The mover clicks the door from the link's start, waits for it to open and crosses at the link's height (a drawbridge isn't in the collision map, so its floor there is what's under it). |
+| `<zone>.drifts.json` | Links over a gap a player crosses only levitating, in the form of the jumps (`{"drifts": [{"from": [x,y,z], "to": [x,y,z]}]}`). A levitating character crosses at the link's height; a route over one is refused (`too_high`) to a character that isn't levitating or flying (one with GM status excepted). |
 | `boats.json` | The boats (see below). |
 
 All of them are optional: without them a zone uses its own navmesh. Zones reload their navmeshes and
