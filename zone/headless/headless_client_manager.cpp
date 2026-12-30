@@ -2233,11 +2233,20 @@ void HeadlessClientManager::OnOutgoing(const std::string &session_id, const EQAp
 				if (rezzer && rezzer->IsBot()) {
 					Mob *owner = rezzer->CastToBot()->GetBotOwner();
 					partner = owner && owner->IsClient() && owner != me && owner->CastToClient()->GuildID() == me->GuildID();
+				} else if (rezzer && rezzer->IsClient()) {
+					// ... or a guildmate's own (a cleric's Water Sprinkler of Nem Ankh, clicked over a raid's dead)
+					partner = rezzer != me && rezzer->CastToClient()->GuildID() == me->GuildID();
 				} else if (!rezzer) {
 					auto r = database.QueryDatabase(fmt::format(
 						"SELECT m.guild_id FROM bot_data b JOIN guild_members m ON m.char_id = b.owner_id "
 						"WHERE b.name = '{}' AND b.owner_id != {} LIMIT 1", Strings::Escape(rez.rezzer_name), me->CharacterID()));
 					partner = r.Success() && r.RowCount() && Strings::ToUnsignedInt(r.begin()[0]) == me->GuildID();
+					if (!partner) {
+						r = database.QueryDatabase(fmt::format(
+							"SELECT m.guild_id FROM character_data c JOIN guild_members m ON m.char_id = c.id "
+							"WHERE c.name = '{}' AND c.id != {} LIMIT 1", Strings::Escape(rez.rezzer_name), me->CharacterID()));
+						partner = r.Success() && r.RowCount() && Strings::ToUnsignedInt(r.begin()[0]) == me->GuildID();
+					}
 				}
 			}
 			// ... or a GM's: a resurrection by a GM (#castspell of a rez on the corpse: the operator's own character, status 255) is accepted from anywhere
@@ -2259,7 +2268,7 @@ void HeadlessClientManager::OnOutgoing(const std::string &session_id, const EQAp
 				glm::length(glm::vec2(rez.x - me->GetX(), rez.y - me->GetY())) <= REZ_NEAR;
 			rez.action = ((ours && at_corpse) || partner) ? ResurrectionActions::Accept : ResurrectionActions::Decline;
 			LogHeadlessClient("[{}] rez from [{}] ([{}]) for [{}]: {}", me->GetCleanName(), rez.rezzer_name,
-				spells[rez.spellid].name, rez.corpse_name, rez.action == ResurrectionActions::Accept ? (partner ? "accepted (a guildmate's bot)" : "accepted")
+				spells[rez.spellid].name, rez.corpse_name, rez.action == ResurrectionActions::Accept ? (partner ? "accepted (a guildmate's)" : "accepted")
 				: !ours ? "declined (not ours)" : "declined (the corpse isn't here by us)");
 			auto answer = new EQApplicationPacket(OP_RezzAnswer, sizeof(Resurrect_Struct));
 			memcpy(answer->pBuffer, &rez, sizeof(Resurrect_Struct));
