@@ -758,9 +758,11 @@ void Client::DoParcelRetrieve(const ParcelRetrieve_Struct &parcel_in)
 					return;
 				}
 
+				bool duplicate_deleted = false;
 				if (CheckLoreConflict(inst->GetItem())) {
 					if (RuleB(Parcel, DeleteOnDuplicate)) {
 						MessageString(Chat::Yellow, PARCEL_DUPLICATE_DELETE, inst->GetItem()->Name);
+						duplicate_deleted = true; // the parcel is removed below, the item is not handed over
 					}
 					else {
 						MessageString(Chat::Yellow, DUP_LORE);
@@ -769,7 +771,7 @@ void Client::DoParcelRetrieve(const ParcelRetrieve_Struct &parcel_in)
 					}
 				}
 
-				if (AutoPutLootInInventory(*inst.get(), false, true)) {
+				if (!duplicate_deleted && AutoPutLootInInventory(*inst.get(), false, true)) {
 					MessageString(
 						Chat::Yellow,
 						PARCEL_DELIVERED_2,
