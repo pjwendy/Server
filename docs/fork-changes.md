@@ -18,6 +18,7 @@ database table, `headless_client_tokens`, is created by world when it starts.
 
 | Commit | Fix |
 |---|---|
+| [47c8dbe59](https://github.com/pjwendy/Server/commit/47c8dbe59) | Bots: a bolt spell (a magician's Bolt line) never landed: `Mob::ProjectileAttack` runs in `Mob::AI_Process` and `Client::Process`, and `Bot` has its own `AI_Process` without it. Called in `Bot::Process`. |
 | [4476d22](https://github.com/pjwendy/Server/commit/4476d22f6), [0c1bbe9](https://github.com/pjwendy/Server/commit/0c1bbe95d) | `Client::Sacrifice` gave the Essence Emerald to a client or NPC caster only: a bot's Sacrifice (a bot is neither) killed the victim and the Emerald was lost. It goes to the bot's owner, as a bot's summoned items do, before the corpse is made (a sacrificed owner gets it back with its corpse). |
 | [7abb0cd](https://github.com/pjwendy/Server/commit/7abb0cdbf) | `PathfinderNavmesh::FindPath` asked `findStraightPath` for up to 2048 points into arrays of 256 (every polygon crossing a point): a long path could write past them. |
 | [9ca12252f](https://github.com/pjwendy/Server/commit/9ca12252f) | `NPC::Death` refused a death in the 10 s after a zone resumes from its saved state and left the NPC at 0 HP; an NPC's melee never damages a mob at 0 (`NPC::Attack`'s `!other->HasDied()`), so it stayed up for good and kept whatever hated it engaged (a quest NPC refused every hand-in "they're fighting"). Now it is left at 1 HP and dies to the next hit after the window. |
