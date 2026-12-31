@@ -9,7 +9,7 @@ offered upstream), and changes to bots, pathing and rules. They're listed here. 
 defaults to upstream's behaviour unless noted.
 
 `headless` is upstream's `master` with these commits on top; upstream is merged in from time to time
-(last: [e573212](https://github.com/pjwendy/Server/commit/e57321288), upstream as of 7 Dec 2026).
+(last: [04b079b](https://github.com/pjwendy/Server/commit/04b079ba6), upstream as of 14 Dec 2026).
 The module itself (`world/headless/`, `zone/headless/`, `common/proto/headless.proto`) is described in
 [headless.md](headless.md), its protocol in [headless-protocol.md](headless-protocol.md); its one
 database table, `headless_client_tokens`, is created by world when it starts.
@@ -46,6 +46,9 @@ database table, `headless_client_tokens`, is created by world when it starts.
 | [ae52296](https://github.com/pjwendy/Server/commit/ae522961d) | A global `#reload` of something no zone needs booted (rules, logs, quests, ...) no longer dereferences the null zone of an idle zone process (`WorldServer::ProcessReload`). |
 | [4980f84](https://github.com/pjwendy/Server/commit/4980f8457) | Tasks: accepting an offer whose NPC had since died or depopped dereferenced a null entity (`ClientTaskState::CanAcceptNewTask`: `entity_list.GetID(...)->CastToNPC()`, unchecked); the accept is now refused, as the check after it meant. |
 | [bda5da0](https://github.com/pjwendy/Server/commit/bda5da0f0) | Bots: `^attack` and `^pull` checked the commander's target but only set a flag, and the bot's next think (`Bot::SetOwnerTarget`, `Bot::BotPullerProcess`) read the owner's target again: a commander that had targeted something else by then (back to its own fight, a heal's target) sent the bot at that, or at nothing. The command now records the spawn on each bot it flags (`Bot::SetOrderTargetID`) and the think acts on it. |
+| [98dfbd5](https://github.com/pjwendy/Server/commit/98dfbd5e3) | `Client::GetFactionLevel` took every pet's owner for a client: a pet owned by a bot was cast as one, which can crash the zone, and an owner just gone was a null dereference. |
+| [ac91837](https://github.com/pjwendy/Server/commit/ac91837a2) | `Client::OPGMTrainSkill` gave the skill point to a character that couldn't pay: the money is now taken first. |
+| [a26892c](https://github.com/pjwendy/Server/commit/a26892c16) | A group or raid invite of a bot whose owner had left the zone crashed it (`Bot::ProcessBotGroupInvite`, `Bot::ProcessRaidInvite`). |
 
 ## Fixes taken early from upstream's `develop`
 
@@ -92,6 +95,9 @@ For every player's bots, not only headless characters'. The commands and behavio
 | [f620f49](https://github.com/pjwendy/Server/commit/f620f49ed) | `Bots:BeneficialOutsideGroupOrRaid` (default off): a bot's commanded beneficial cast takes any player, bot or their pet, not only those in its owner's group or raid. |
 | [ff69975](https://github.com/pjwendy/Server/commit/ff69975c4) | `Bots:CommandExplicitTarget` (default off): `^cast ... targetid <entity id>` casts on that spawn instead of the commander's target, checked as the commander's /target would be (`Client::CanTargetMob`, factored out of `Handle_OP_TargetCommand`); the commander keeps its own target. |
 | [e67dc2c](https://github.com/pjwendy/Server/commit/e67dc2ca3) | `Bots:CommandExplicitTargetAll` (default true): with `Bots:CommandExplicitTarget` on, every bot command takes `targetid <entity id>`, parsed once in `bot_command_real_dispatch`: the spawn checked (`Client::CanTargetMob`), swapped in as the commander's target for that one command with none of a target change's effects (`Mob::SwapTargetQuietly`), and the commander's own put back after. False: `^cast` only, as ff69975. |
+| [bfa4fb8](https://github.com/pjwendy/Server/commit/bfa4fb864) | `^cast spellid` takes any spell of the bot's class at its level, not only those in its AI's list (Complete Heal leaves the clerics' list at 70). |
+| [e1370a9](https://github.com/pjwendy/Server/commit/e1370a9da) | A forced cast (`^cast spellid`, an AA) may use a component dearer than `Bots:AIReagentMaxPrice`. |
+| [aa76956](https://github.com/pjwendy/Server/commit/aa76956e7) | A bot or pet on the headless navmesh takes a teleport link as a teleport, not a straight walk through the walls. |
 
 ## Pathing and navmeshes
 
@@ -106,6 +112,8 @@ For every player's bots, not only headless characters'. The commands and behavio
 | [2663008](https://github.com/pjwendy/Server/commit/2663008b0), [4482f9c](https://github.com/pjwendy/Server/commit/4482f9c1b), [d402473](https://github.com/pjwendy/Server/commit/d40247311) | Pathfinder calls the module uses: a route that keeps round given spots (mobs that would aggro), the navmesh's nearest point to a swimmer, a floor the navmesh has where the zone's map has none. |
 | [f88dad5](https://github.com/pjwendy/Server/commit/f88dad535), [e85a000](https://github.com/pjwendy/Server/commit/e85a00275), [637622d](https://github.com/pjwendy/Server/commit/637622d1a) | A zone reloads its navmeshes and the module's side files (swims, jumps, ladders, teleports, drawbridges) by itself when they change, checked every 10 seconds; an empty headless navmesh file counts as none. |
 | [2bae915](https://github.com/pjwendy/Server/commit/2bae9140b), [637622d](https://github.com/pjwendy/Server/commit/637622d1a), [338194b](https://github.com/pjwendy/Server/commit/338194b2e), [6750c40](https://github.com/pjwendy/Server/commit/6750c40c8) | Lava on a headless route (and a bot's or pet's on the headless navmesh): first costed 50, then left out, now `HeadlessClients:LavaCost` (100) a unit against 1 for floor, scaled by the zone's lava damage, so it is crossed only where there is no other way. NPCs' routes are unchanged. |
+| [1200252](https://github.com/pjwendy/Server/commit/1200252ff) | The mover works out fall damage as the RoF2 client does, and routes refuse deadly drops. |
+| [4545356](https://github.com/pjwendy/Server/commit/454535615) | A walk with no route, asked again at once, is answered at once and not planned again. |
 
 ## Rules
 
@@ -127,6 +135,8 @@ For every player's bots, not only headless characters'. The commands and behavio
 | [a726a47](https://github.com/pjwendy/Server/commit/a726a473f) | The module's pick pockets (`AbilityCommand` 48, `PickPocketEvent`) and guildmaster training (`TrainSkillCommand`), for the rogues' epic parchments: they inject the client's own packets (`OP_PickPocket`, `OP_GMTraining`/`OP_GMTrainSkill`/`OP_GMEndTraining`), so upstream's handlers and rules (`Character:UseStackablePickPocketing`, the skill caps) decide; nothing outside `zone/headless/` and the `.proto` changed. |
 | [a38bafd](https://github.com/pjwendy/Server/commit/a38bafdb4) | `ClientTaskState::GetLastOffers` and `GetActiveTaskSlot`, read-only, for the module's task window (`Self.task_offers`, `Self.tasks`; `TaskAcceptCommand` and `TaskQuitCommand` inject the client's `OP_AcceptNewTask` and `OP_CancelTask`, so upstream's checks decide). |
 | [8fc33d0](https://github.com/pjwendy/Server/commit/8fc33d020) | A headless character accepts a resurrection from a guildmate's own character (a clicked epic), as it does from a guildmate's bot. |
+| [0833544](https://github.com/pjwendy/Server/commit/083354455) | A crashing zone always leaves a word in its log, and the launcher says how a child process died. |
+| [3107f84](https://github.com/pjwendy/Server/commit/3107f8401) | `spawn2.animation` 5: the NPC stands frozen, for statues. |
 
 ## Build
 
