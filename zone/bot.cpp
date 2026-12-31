@@ -1675,6 +1675,9 @@ bool Bot::Process()
 
 	SpellProcess();
 
+	// bolt spells in flight (Mob::AI_Process and Client::Process do this for NPCs and clients; Bot has its own AI_Process)
+	ProjectileAttack();
+
 	if (tic_timer.Check()) {
 
 		// 6 seconds, or whatever the rule is set to has passed, send this position to everyone to avoid ghosting
